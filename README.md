@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/jojin1709/CleanApk/releases/latest"><img src="https://img.shields.io/github/v/release/jojin1709/CleanApk?style=flat-square&color=5aa2ff" alt="Latest Release"></a>
+  <a href="https://github.com/jojin1709/CleanApk/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/jojin1709/CleanApk/release.yml?style=flat-square&label=build" alt="Build"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-All%20Rights%20Reserved-30363d?style=flat-square" alt="License"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Engine-Rust%20JNI-orange?style=flat-square" alt="Rust JNI"></a>
   <a href="https://developer.android.com/compose"><img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square" alt="Jetpack Compose"></a>
