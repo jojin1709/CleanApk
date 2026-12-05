@@ -1,0 +1,1 @@
+-keep class com.cleanapk.patcher.CleanApkBridge { *; }

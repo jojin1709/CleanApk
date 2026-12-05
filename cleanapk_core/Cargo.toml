@@ -1,0 +1,21 @@
+[package]
+name = "cleanapk_core"
+version = "0.1.0"
+edition = "2021"
+authors = ["JOJIN JOHN"]
+license = "LicenseRef-Proprietary"
+description = "High-speed in-place Dalvik DEX bytecode analyzer and patcher for CleanApk"
+
+[lib]
+name = "cleanapk_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+sha1 = "0.10"
+adler = "1.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

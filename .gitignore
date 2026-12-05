@@ -1,0 +1,24 @@
+# Gradle & Android
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+captures/
+.navigation/
+output.json
+
+# Keystores & Signing
+*.jks
+*.keystore
+*.p12
+
+# Rust
+cleanapk_core/target/
+**/*.rs.bk
+
+# OS / Misc
+.DS_Store
+Thumbs.db
