@@ -17,12 +17,14 @@ fi
 mkdir -p "${JNI_LIBS_DIR}"
 
 echo "Building cleanapk_core for arm64-v8a and x86_64..."
-cargo ndk \
-    --manifest-path "${RUST_CRATE_DIR}/Cargo.toml" \
-    -t arm64-v8a \
-    -t x86_64 \
-    -o "${JNI_LIBS_DIR}" \
-    build --release
+(
+    cd "${RUST_CRATE_DIR}"
+    cargo ndk \
+        -t arm64-v8a \
+        -t x86_64 \
+        -o "${JNI_LIBS_DIR}" \
+        build --release
+)
 
 echo "Built libraries:"
 find "${JNI_LIBS_DIR}" -name "libcleanapk_core.so" -print

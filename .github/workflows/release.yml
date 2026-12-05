@@ -56,9 +56,8 @@ jobs:
         run: cargo test
 
       - name: Build Rust .so libraries for Android
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
         run: |
+          export ANDROID_NDK_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/27.2.12479018"
           chmod +x build_rust.sh gradlew
           ./build_rust.sh
 
