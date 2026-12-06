@@ -1,6 +1,9 @@
 package com.cleanapk.patcher
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -15,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,10 +42,12 @@ import com.cleanapk.patcher.ui.CleanApkScreen
 import com.cleanapk.patcher.ui.CleanApkViewModel
 import com.cleanapk.patcher.ui.MainTab
 import com.cleanapk.patcher.ui.screens.AppPickerScreen
+import com.cleanapk.patcher.ui.screens.NetworkShieldScreen
 import com.cleanapk.patcher.ui.screens.PatchRulesScreen
 import com.cleanapk.patcher.ui.screens.PatchedBuildsScreen
 import com.cleanapk.patcher.ui.screens.PatchingConsoleScreen
 import com.cleanapk.patcher.ui.screens.PermissionGateScreen
+import com.cleanapk.patcher.vpn.AdBlockVpnService
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,16 +96,32 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
         viewModel.onUninstallActivityReturned()
     }
 
+    val vpnStats by AdBlockVpnService.stats.collectAsState()
+
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            context.startService(
+                Intent(context, AdBlockVpnService::class.java).apply {
+                    action = AdBlockVpnService.ACTION_START
+                }
+            )
+        }
+    }
+
     if (!state.permissionGatePassed) {
         PermissionGateScreen(onContinue = viewModel::dismissPermissionGate)
         return
     }
 
     val isRootView = state.activeTab == MainTab.PatchedBuilds ||
+        state.activeTab == MainTab.NetworkShield ||
         state.currentScreen == CleanApkScreen.AppPicker
 
     val title = when {
         state.activeTab == MainTab.PatchedBuilds -> "CleanApk • Patched Builds"
+        state.activeTab == MainTab.NetworkShield -> "CleanApk • Network Shield"
         state.currentScreen == CleanApkScreen.AppPicker -> "CleanApk • Select App"
         state.currentScreen == CleanApkScreen.PatchRules -> "CleanApk • Patch Rules"
         else -> "CleanApk • Console"
@@ -142,11 +164,45 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         icon = { Icon(Icons.Default.Inventory2, contentDescription = "Patched Builds") },
                         label = { Text("Patched Builds") }
                     )
+                    NavigationBarItem(
+                        selected = state.activeTab == MainTab.NetworkShield,
+                        onClick = { viewModel.selectTab(MainTab.NetworkShield) },
+                        icon = { Icon(Icons.Default.Shield, contentDescription = "Network Shield") },
+                        label = { Text("Network Shield") }
+                    )
                 }
             }
         }
     ) { innerPadding ->
-        if (state.activeTab == MainTab.PatchedBuilds) {
+        if (state.activeTab == MainTab.NetworkShield) {
+            NetworkShieldScreen(
+                stats = vpnStats,
+                installedApps = state.installedApps,
+                excludedPackages = state.excludedVpnPackages,
+                onToggleExcludedPackage = viewModel::toggleExcludedVpnPackage,
+                onToggleShield = {
+                    if (vpnStats.isRunning) {
+                        context.startService(
+                            Intent(context, AdBlockVpnService::class.java).apply {
+                                action = AdBlockVpnService.ACTION_STOP
+                            }
+                        )
+                    } else {
+                        val prepIntent = VpnService.prepare(context)
+                        if (prepIntent != null) {
+                            vpnPermissionLauncher.launch(prepIntent)
+                        } else {
+                            context.startService(
+                                Intent(context, AdBlockVpnService::class.java).apply {
+                                    action = AdBlockVpnService.ACTION_START
+                                }
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else if (state.activeTab == MainTab.PatchedBuilds) {
             PatchedBuildsScreen(
                 builds = state.savedBuilds,
                 exportMessage = state.exportMessage,
@@ -189,7 +245,10 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         splitCount = state.targetSplitCount,
                         icon = state.targetIcon,
                         rules = state.patchRules,
+                        detectedPackages = state.detectedPackages,
+                        isScanningPackages = state.isScanningPackages,
                         onRulesChange = viewModel::updateRules,
+                        onAddCustomPackage = viewModel::appendCustomPackagePrefix,
                         onStartPatching = viewModel::startPatching,
                         modifier = Modifier.padding(innerPadding)
                     )

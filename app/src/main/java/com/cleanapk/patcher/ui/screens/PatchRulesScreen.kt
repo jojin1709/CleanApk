@@ -3,16 +3,22 @@ package com.cleanapk.patcher.ui.screens
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -21,9 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.cleanapk.patcher.DetectedPackage
 import com.cleanapk.patcher.PatchRules
 import com.cleanapk.patcher.ui.components.TargetAppHeaderCard
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PatchRulesScreen(
     appName: String,
@@ -33,7 +41,10 @@ fun PatchRulesScreen(
     splitCount: Int,
     icon: Drawable?,
     rules: PatchRules,
+    detectedPackages: List<DetectedPackage>,
+    isScanningPackages: Boolean,
     onRulesChange: ((PatchRules) -> PatchRules) -> Unit,
+    onAddCustomPackage: (String) -> Unit,
     onStartPatching: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -55,7 +66,7 @@ fun PatchRulesScreen(
 
         RuleToggleCard(
             title = "Block Google AdMob",
-            subtitle = "Stubs Lcom/google/android/gms/ads/ loadAd, initialize & ad checks",
+            subtitle = "Stubs gms/ads, gms/internal/ads & com/google/ads",
             checked = rules.blockAdmob,
             onCheckedChange = { checked -> onRulesChange { it.copy(blockAdmob = checked) } }
         )
@@ -68,8 +79,8 @@ fun PatchRulesScreen(
         )
 
         RuleToggleCard(
-            title = "Other Ad Networks",
-            subtitle = "AppLovin, IronSource, Pangle (ByteDance), and Vungle",
+            title = "Major & Regional Ad Networks",
+            subtitle = "AppLovin, IronSource, Pangle, Vungle, Mintegral, Tencent (qq.e), Kuaishou, InMobi, Chartboost, Smaato, Tapjoy, Yandex",
             checked = rules.blockOtherAds,
             onCheckedChange = { checked -> onRulesChange { it.copy(blockOtherAds = checked) } }
         )
@@ -89,6 +100,13 @@ fun PatchRulesScreen(
         )
 
         RuleToggleCard(
+            title = "Block Obfuscated Ad Endpoints",
+            subtitle = "String-pool fingerprints (doubleclick.net, googlesyndication, ca-app-pub-, etc.)",
+            checked = rules.blockObfuscatedStrings,
+            onCheckedChange = { checked -> onRulesChange { it.copy(blockObfuscatedStrings = checked) } }
+        )
+
+        RuleToggleCard(
             title = "Allow Screenshots (Bypass FLAG_SECURE)",
             subtitle = "NOPs Window.setFlags / addFlags(FLAG_SECURE) calls",
             checked = rules.bypassFlagSecure,
@@ -102,12 +120,68 @@ fun PatchRulesScreen(
             onCheckedChange = { checked -> onRulesChange { it.copy(stripManifestServices = checked) } }
         )
 
+        // Detected Packages in App (DEX Inspector)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Detected Packages in App",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isScanningPackages) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tap any package chip to add it to the custom filter below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                if (detectedPackages.isEmpty() && !isScanningPackages) {
+                    Text(
+                        text = "No third-party packages detected.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        detectedPackages.take(18).forEach { pkg ->
+                            FilterChip(
+                                selected = pkg.suspectedAd,
+                                onClick = { onAddCustomPackage(pkg.packageName) },
+                                label = {
+                                    Text(
+                                        text = "${pkg.packageName} (${pkg.classCount})",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = if (pkg.suspectedAd) {
+                                    FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                } else {
+                                    FilterChipDefaults.filterChipColors()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = rules.customPrefixesCsv,
             onValueChange = { text -> onRulesChange { it.copy(customPrefixesCsv = text) } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Custom Package Prefix Filter (optional)") },
-            placeholder = { Text("e.g. com.custom.ads., com.tracker.") },
+            placeholder = { Text("e.g. com.crrepa.band., com.qq.e.") },
             supportingText = {
                 Text("Comma-separated package prefixes whose void/boolean methods will be stubbed.")
             },

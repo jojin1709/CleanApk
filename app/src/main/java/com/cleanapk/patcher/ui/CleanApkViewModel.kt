@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.cleanapk.patcher.DetectedPackage
 import com.cleanapk.patcher.PatchRules
 import com.cleanapk.patcher.pipeline.ApkExtractor
 import com.cleanapk.patcher.pipeline.ApkSignerManager
@@ -28,7 +29,8 @@ import java.io.File
 
 enum class MainTab {
     PatchApps,
-    PatchedBuilds
+    PatchedBuilds,
+    NetworkShield
 }
 
 enum class CleanApkScreen {
@@ -54,6 +56,8 @@ data class CleanApkUiState(
     val targetTotalSizeBytes: Long = 0L,
     val targetSplitCount: Int = 0,
     val targetIcon: Drawable? = null,
+    val isScanningPackages: Boolean = false,
+    val detectedPackages: List<DetectedPackage> = emptyList(),
     val patchRules: PatchRules = PatchRules(),
     val consoleLogs: List<String> = emptyList(),
     val patchedMethods: List<String> = emptyList(),
@@ -69,7 +73,8 @@ data class CleanApkUiState(
     val signatureConflictPackage: String? = null,
     val installError: String? = null,
     val exportMessage: String? = null,
-    val savedBuilds: List<PatchedBuildItem> = emptyList()
+    val savedBuilds: List<PatchedBuildItem> = emptyList(),
+    val excludedVpnPackages: Set<String> = emptySet()
 )
 
 class CleanApkViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,9 +84,26 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
 
     init {
         val perms = checkCleanApkPermissions(application)
-        _uiState.update { it.copy(permissionGatePassed = perms.allCriticalGranted) }
+        val excluded = com.cleanapk.patcher.vpn.AdBlockVpnService.getExcludedPackages(application)
+        _uiState.update {
+            it.copy(
+                permissionGatePassed = perms.allCriticalGranted,
+                excludedVpnPackages = excluded
+            )
+        }
         refreshInstalledApps(includeSystem = false)
         refreshPatchedBuilds()
+    }
+
+    fun toggleExcludedVpnPackage(packageName: String) {
+        _uiState.update { state ->
+            val updated = state.excludedVpnPackages.toMutableSet()
+            if (!updated.add(packageName)) {
+                updated.remove(packageName)
+            }
+            com.cleanapk.patcher.vpn.AdBlockVpnService.setExcludedPackages(getApplication(), updated)
+            state.copy(excludedVpnPackages = updated)
+        }
     }
 
     fun dismissPermissionGate() {
@@ -132,8 +154,15 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 targetTotalSizeBytes = app.totalSizeBytes,
                 targetSplitCount = app.splitCount,
                 targetIcon = app.icon,
+                detectedPackages = emptyList(),
+                isScanningPackages = true,
                 currentScreen = CleanApkScreen.PatchRules
             )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val apkFiles = listOf(File(app.sourceDir)) + app.splitSourceDirs.map { File(it) }
+            val pkgs = ZipAlignRepackager.scanPackagesAcrossApks(apkFiles)
+            _uiState.update { it.copy(detectedPackages = pkgs, isScanningPackages = false) }
         }
     }
 
@@ -149,8 +178,37 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 targetTotalSizeBytes = 0L,
                 targetSplitCount = 0,
                 targetIcon = null,
+                detectedPackages = emptyList(),
+                isScanningPackages = true,
                 currentScreen = CleanApkScreen.PatchRules
             )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val scanTemp = File(context.cacheDir, "cleanapk_scan.apk")
+            val pkgs = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    scanTemp.outputStream().use { output -> input.copyTo(output) }
+                }
+                ZipAlignRepackager.scanPackagesAcrossApks(listOf(scanTemp))
+            }.getOrDefault(emptyList())
+            scanTemp.delete()
+            _uiState.update { it.copy(detectedPackages = pkgs, isScanningPackages = false) }
+        }
+    }
+
+    fun appendCustomPackagePrefix(packagePrefix: String) {
+        val normalized = if (packagePrefix.endsWith(".")) packagePrefix else "$packagePrefix."
+        _uiState.update { state ->
+            val existing = state.patchRules.customPrefixesCsv
+                .split(',', ';', '\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (existing.any { it.equals(normalized, ignoreCase = true) }) {
+                return@update state
+            }
+            val updatedCsv = (existing + normalized).joinToString(", ")
+            state.copy(patchRules = state.patchRules.copy(customPrefixesCsv = updatedCsv))
         }
     }
 
@@ -218,23 +276,24 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
 
-                // 2. Patch all classes*.dex (natural numeric order) and zipalign repackage base.apk
+                // 2. Patch all classes*.dex (natural numeric order) in base.apk + feature splits
                 appendLog("[PATCH] Scanning DEX bytecode with Rust engine...")
                 val alignedBaseApk = File(workDir, "base_aligned.apk")
-                val stats = ZipAlignRepackager.patchAndRepackageBaseApk(
+                val baseStats = ZipAlignRepackager.patchAndRepackageBaseApk(
                     inputBaseApk = extracted.baseApk,
                     outputBaseApk = alignedBaseApk,
                     rules = state.patchRules,
+                    stripManifest = true,
                     onLog = { appendLog(it) }
                 )
-                appendLog(
-                    "[PATCH] Summary: ${stats.dexFilesProcessed} DEX files, " +
-                        "${stats.totalClassesScanned} classes, " +
-                        "${stats.totalMethodsPatched} patched, " +
-                        "${stats.totalMethodsSkipped} skipped."
-                )
 
-                // 3. Sign base.apk and every split APK permanently into getExternalFilesDir("patched")
+                var totalDex = baseStats.dexFilesProcessed
+                var totalClasses = baseStats.totalClassesScanned
+                var totalPatched = baseStats.totalMethodsPatched
+                var totalSkipped = baseStats.totalMethodsSkipped
+                val allPatchedMethods = baseStats.patchedMethods.toMutableList()
+
+                // 3. Sign base.apk and patch/sign every split APK permanently into getExternalFilesDir("patched")
                 val pkgName = extracted.packageNameHint ?: "external.apk"
                 val permanentDir = PatchedBuildsManager.createBuildDirectory(context, pkgName)
                 val signedList = mutableListOf<File>()
@@ -245,11 +304,37 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 signedList.add(signedBase)
 
                 extracted.splitApks.forEach { splitFile ->
+                    val inputForSigning = if (ZipAlignRepackager.containsDexFiles(splitFile)) {
+                        appendLog("[PATCH] Patching DEX in split ${splitFile.name}...")
+                        val alignedSplit = File(workDir, "aligned_${splitFile.name}")
+                        val splitStats = ZipAlignRepackager.patchAndRepackageBaseApk(
+                            inputBaseApk = splitFile,
+                            outputBaseApk = alignedSplit,
+                            rules = state.patchRules,
+                            stripManifest = false,
+                            onLog = { appendLog(it) }
+                        )
+                        totalDex += splitStats.dexFilesProcessed
+                        totalClasses += splitStats.totalClassesScanned
+                        totalPatched += splitStats.totalMethodsPatched
+                        totalSkipped += splitStats.totalMethodsSkipped
+                        allPatchedMethods.addAll(splitStats.patchedMethods)
+                        alignedSplit
+                    } else {
+                        splitFile
+                    }
                     val signedSplit = File(permanentDir, splitFile.name)
                     appendLog("[SIGN] Signing ${splitFile.name}...")
-                    ApkSignerManager.signApk(context, splitFile, signedSplit)
+                    ApkSignerManager.signApk(context, inputForSigning, signedSplit)
                     signedList.add(signedSplit)
                 }
+
+                appendLog(
+                    "[PATCH] Total: $totalDex DEX files, " +
+                        "$totalClasses classes, " +
+                        "$totalPatched patched, " +
+                        "$totalSkipped skipped."
+                )
 
                 val savedBuild = PatchedBuildsManager.saveMetadata(
                     buildDir = permanentDir,
@@ -274,7 +359,7 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         isPatching = false,
                         patchCompleted = true,
-                        patchedMethods = stats.patchedMethods,
+                        patchedMethods = allPatchedMethods,
                         latestBuild = savedBuild,
                         signedApks = signedList
                     )

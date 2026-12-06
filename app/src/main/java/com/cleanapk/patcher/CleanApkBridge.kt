@@ -14,6 +14,15 @@ data class DexPatchResult(
 )
 
 /**
+ * Package prefix summary returned by the Rust DEX package scanner.
+ */
+data class DetectedPackage(
+    val packageName: String,
+    val classCount: Int,
+    val suspectedAd: Boolean
+)
+
+/**
  * Patch configuration flags passed from Kotlin UI/Pipeline to the Rust JNI engine & Manifest cleaner.
  */
 data class PatchRules(
@@ -24,6 +33,7 @@ data class PatchRules(
     val disableFirebase: Boolean = true,
     val bypassFlagSecure: Boolean = false,
     val stripManifestServices: Boolean = true,
+    val blockObfuscatedStrings: Boolean = true,
     val customPrefixesCsv: String = ""
 )
 
@@ -47,12 +57,15 @@ object CleanApkBridge {
         blockAttribution: Boolean,
         disableFirebase: Boolean,
         bypassFlagSecure: Boolean,
+        blockObfuscatedStrings: Boolean,
         customPrefixesCsv: String
     ): String
 
     /**
-     * Convenience wrapper that parses the JSON summary into [DexPatchResult].
+     * Native entrypoint returning top non-framework packages in a `.dex` buffer.
      */
+    external fun scanDexPackages(dexBytes: ByteArray): String
+
     fun patchDex(dexBytes: ByteArray, rules: PatchRules): DexPatchResult {
         val rawJson = patchDexBuffer(
             dexBytes = dexBytes,
@@ -62,6 +75,7 @@ object CleanApkBridge {
             blockAttribution = rules.blockAttribution,
             disableFirebase = rules.disableFirebase,
             bypassFlagSecure = rules.bypassFlagSecure,
+            blockObfuscatedStrings = rules.blockObfuscatedStrings,
             customPrefixesCsv = rules.customPrefixesCsv
         )
         val json = JSONObject(rawJson)
@@ -81,5 +95,23 @@ object CleanApkBridge {
             patchedMethods = methodsList,
             error = error
         )
+    }
+
+    fun scanPackages(dexBytes: ByteArray): List<DetectedPackage> {
+        val rawJson = scanDexPackages(dexBytes)
+        val json = JSONObject(rawJson)
+        val arr = json.optJSONArray("packages") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(
+                    DetectedPackage(
+                        packageName = obj.optString("package"),
+                        classCount = obj.optInt("count", 0),
+                        suspectedAd = obj.optBoolean("suspected_ad", false)
+                    )
+                )
+            }
+        }
     }
 }

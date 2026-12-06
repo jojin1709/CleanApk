@@ -54,6 +54,51 @@ object ZipAlignRepackager {
     }
 
     /**
+     * Returns true if [apkFile] contains one or more `classes*.dex` entries.
+     */
+    fun containsDexFiles(apkFile: File): Boolean {
+        return ZipFile(apkFile).use { zip ->
+            zip.entries().asSequence().any { !it.isDirectory && DEX_NAME_REGEX.matches(it.name) }
+        }
+    }
+
+    /**
+     * Scans all `classes*.dex` inside [apkFiles] and aggregates detected package prefixes.
+     */
+    fun scanPackagesAcrossApks(apkFiles: List<File>): List<com.cleanapk.patcher.DetectedPackage> {
+        val counts = mutableMapOf<String, Int>()
+        val suspected = mutableSetOf<String>()
+        for (apk in apkFiles) {
+            if (!apk.exists()) continue
+            runCatching {
+                ZipFile(apk).use { zip ->
+                    val dexEntries = zip.entries().asSequence()
+                        .filter { !it.isDirectory && DEX_NAME_REGEX.matches(it.name) }
+                        .sortedBy { dexSortKey(it.name) }
+                        .toList()
+                    for (entry in dexEntries) {
+                        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                        for (pkg in CleanApkBridge.scanPackages(bytes)) {
+                            counts[pkg.packageName] = (counts[pkg.packageName] ?: 0) + pkg.classCount
+                            if (pkg.suspectedAd) suspected.add(pkg.packageName)
+                        }
+                    }
+                }
+            }
+        }
+        return counts.entries
+            .map { (name, count) ->
+                com.cleanapk.patcher.DetectedPackage(
+                    packageName = name,
+                    classCount = count,
+                    suspectedAd = name in suspected
+                )
+            }
+            .sortedWith(compareByDescending<com.cleanapk.patcher.DetectedPackage> { it.suspectedAd }.thenByDescending { it.classCount })
+            .take(30)
+    }
+
+    /**
      * Extracts every `classes*.dex` inside [inputBaseApk] in natural numeric order
      * (`classes.dex`, `classes2.dex`, ..., `classes10.dex`), patches each buffer via
      * [CleanApkBridge.patchDex], and rebuilds [outputBaseApk] with:
@@ -65,6 +110,7 @@ object ZipAlignRepackager {
         inputBaseApk: File,
         outputBaseApk: File,
         rules: PatchRules,
+        stripManifest: Boolean = true,
         onLog: (String) -> Unit
     ): ApkPatchStats {
         var dexCount = 0
@@ -110,7 +156,7 @@ object ZipAlignRepackager {
                             rawBytes
                         }
 
-                        name == "AndroidManifest.xml" && rules.stripManifestServices -> {
+                        name == "AndroidManifest.xml" && stripManifest && rules.stripManifestServices -> {
                             val cleanResult = ManifestCleaner.cleanManifestInPlace(rawBytes)
                             if (cleanResult.strippedComponents.isNotEmpty()) {
                                 onLog(
