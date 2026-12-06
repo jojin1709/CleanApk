@@ -28,6 +28,7 @@ pub extern "system" fn Java_com_cleanapk_patcher_CleanApkBridge_patchDexBuffer<'
     disable_firebase: jboolean,
     bypass_flag_secure: jboolean,
     block_obfuscated_strings: jboolean,
+    enable_microg: jboolean,
     custom_prefixes_csv: JString<'local>,
 ) -> jstring {
     let result_json = (|| -> Result<String, String> {
@@ -62,6 +63,7 @@ pub extern "system" fn Java_com_cleanapk_patcher_CleanApkBridge_patchDexBuffer<'
             disable_firebase: disable_firebase == JNI_TRUE,
             bypass_flag_secure: bypass_flag_secure == JNI_TRUE,
             block_obfuscated_strings: block_obfuscated_strings == JNI_TRUE,
+            enable_microg: enable_microg == JNI_TRUE,
             custom_prefixes,
         };
 

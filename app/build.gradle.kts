@@ -12,8 +12,8 @@ android {
         applicationId = "com.cleanapk.patcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -64,6 +64,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Coil + AppIconLoader (Morphe Manager zero-lag icon loading)
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("me.zhanghai.android.appiconloader:appiconloader-coil:1.5.0")
 
     // Google's official APK v2/v3 signing library
     implementation("com.android.tools.build:apksig:8.7.3")

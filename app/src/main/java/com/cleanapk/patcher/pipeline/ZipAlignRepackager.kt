@@ -21,7 +21,8 @@ data class ApkPatchStats(
     val totalClassesScanned: Int,
     val totalMethodsPatched: Int,
     val totalMethodsSkipped: Int,
-    val patchedMethods: List<String>
+    val patchedMethods: List<String>,
+    val renamedPackageName: String? = null
 )
 
 /**
@@ -118,6 +119,7 @@ object ZipAlignRepackager {
         var totalPatched = 0
         var totalSkipped = 0
         val allPatchedMethods = mutableListOf<String>()
+        var renamedPkg: String? = null
 
         ZipFile(inputBaseApk).use { zipFile ->
             val allEntries = zipFile.entries().asSequence()
@@ -156,17 +158,36 @@ object ZipAlignRepackager {
                             rawBytes
                         }
 
-                        name == "AndroidManifest.xml" && stripManifest && rules.stripManifestServices -> {
-                            val cleanResult = ManifestCleaner.cleanManifestInPlace(rawBytes)
-                            if (cleanResult.strippedComponents.isNotEmpty()) {
-                                onLog(
-                                    "[MANIFEST] Stripped ${cleanResult.strippedComponents.size} ad/tracker component(s)"
-                                )
-                                cleanResult.strippedComponents.forEach { comp ->
-                                    allPatchedMethods.add("Manifest: $comp")
+                        name == "AndroidManifest.xml" -> {
+                            var manifestBytes = rawBytes
+                            if (stripManifest && rules.stripManifestServices) {
+                                val cleanResult = ManifestCleaner.cleanManifestInPlace(manifestBytes)
+                                if (cleanResult.strippedComponents.isNotEmpty()) {
+                                    onLog(
+                                        "[MANIFEST] Stripped ${cleanResult.strippedComponents.size} ad/tracker component(s)"
+                                    )
+                                    cleanResult.strippedComponents.forEach { comp ->
+                                        allPatchedMethods.add("Manifest: $comp")
+                                    }
                                 }
                             }
-                            rawBytes
+                            if (rules.enableMicrog && (stripManifest || rules.renamePackageForMicrog)) {
+                                val microgResult = ManifestCleaner.rewriteManifestForMicroG(
+                                    axml = manifestBytes,
+                                    gmscorePackage = rules.gmscorePackage,
+                                    renamePackageSuffix = if (rules.renamePackageForMicrog) ".clean" else null
+                                )
+                                manifestBytes = microgResult.updatedXml
+                                if (microgResult.newPackageName != null && stripManifest) {
+                                    renamedPkg = microgResult.newPackageName
+                                    onLog("[MICROG] Renamed package to ${microgResult.newPackageName}")
+                                }
+                                if (microgResult.rewrittenStringsCount > 0 && stripManifest) {
+                                    onLog("[MICROG] Redirected ${microgResult.rewrittenStringsCount} GMS reference(s) -> ${rules.gmscorePackage}")
+                                    allPatchedMethods.add("MicroG: Redirected -> ${rules.gmscorePackage}")
+                                }
+                            }
+                            manifestBytes
                         }
 
                         else -> rawBytes
@@ -193,7 +214,8 @@ object ZipAlignRepackager {
             totalClassesScanned = totalClasses,
             totalMethodsPatched = totalPatched,
             totalMethodsSkipped = totalSkipped,
-            patchedMethods = allPatchedMethods
+            patchedMethods = allPatchedMethods,
+            renamedPackageName = renamedPkg
         )
     }
 

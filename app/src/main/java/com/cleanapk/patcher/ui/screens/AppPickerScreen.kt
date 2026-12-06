@@ -1,6 +1,5 @@
 package com.cleanapk.patcher.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
@@ -35,16 +33,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.cleanapk.patcher.pipeline.InstalledAppInfo
 import com.cleanapk.patcher.ui.components.formatFileSize
 
 @Composable
 fun AppPickerScreen(
     apps: List<InstalledAppInfo>,
-    appIcons: Map<String, ImageBitmap>,
     searchQuery: String,
     showSystemApps: Boolean,
     isLoading: Boolean,
@@ -127,10 +124,13 @@ fun AppPickerScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
-                items(filteredApps, key = { it.packageName }) { app ->
+                items(
+                    items = filteredApps,
+                    key = { it.packageName },
+                    contentType = { "app_item" }
+                ) { app ->
                     AppListItem(
                         app = app,
-                        iconBitmap = appIcons[app.packageName],
                         onClick = { onSelectApp(app) }
                     )
                 }
@@ -142,7 +142,6 @@ fun AppPickerScreen(
 @Composable
 private fun AppListItem(
     app: InstalledAppInfo,
-    iconBitmap: ImageBitmap?,
     onClick: () -> Unit
 ) {
     Card(
@@ -156,22 +155,13 @@ private fun AppListItem(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (iconBitmap != null) {
-                Image(
-                    bitmap = iconBitmap,
-                    contentDescription = app.appName,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Android,
-                    contentDescription = app.appName,
-                    modifier = Modifier.size(44.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            AsyncImage(
+                model = app.packageInfo,
+                contentDescription = app.appName,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 

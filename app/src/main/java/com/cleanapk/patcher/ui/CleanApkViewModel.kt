@@ -2,10 +2,8 @@ package com.cleanapk.patcher.ui
 
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.net.Uri
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.snapshots.SnapshotStateMap
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cleanapk.patcher.DetectedPackage
@@ -14,6 +12,8 @@ import com.cleanapk.patcher.pipeline.ApkExtractor
 import com.cleanapk.patcher.pipeline.ApkSignerManager
 import com.cleanapk.patcher.pipeline.InstallStatus
 import com.cleanapk.patcher.pipeline.InstalledAppInfo
+import com.cleanapk.patcher.pipeline.PatchSourceConfig
+import com.cleanapk.patcher.pipeline.PatchSourcesManager
 import com.cleanapk.patcher.pipeline.PatchedBuildItem
 import com.cleanapk.patcher.pipeline.PatchedBuildsManager
 import com.cleanapk.patcher.pipeline.SessionInstaller
@@ -57,9 +57,13 @@ data class CleanApkUiState(
     val targetVersionName: String? = null,
     val targetTotalSizeBytes: Long = 0L,
     val targetSplitCount: Int = 0,
-    val targetIcon: ImageBitmap? = null,
+    val targetPackageInfo: PackageInfo? = null,
     val isScanningPackages: Boolean = false,
     val detectedPackages: List<DetectedPackage> = emptyList(),
+    val patchSources: List<PatchSourceConfig> = emptyList(),
+    val isSyncingSource: Boolean = false,
+    val sourceSyncError: String? = null,
+    val installedGmsCorePackage: String? = null,
     val patchRules: PatchRules = PatchRules(),
     val consoleLogs: List<String> = emptyList(),
     val patchedMethods: List<String> = emptyList(),
@@ -84,19 +88,67 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(CleanApkUiState())
     val uiState: StateFlow<CleanApkUiState> = _uiState.asStateFlow()
 
-    val appIcons: SnapshotStateMap<String, ImageBitmap> = mutableStateMapOf()
-
     init {
         val perms = checkCleanApkPermissions(application)
         val excluded = com.cleanapk.patcher.vpn.AdBlockVpnService.getExcludedPackages(application)
+        val sources = PatchSourcesManager.loadSources(application)
+        val gmsCorePkg = detectInstalledGmsCore(application)
         _uiState.update {
             it.copy(
                 permissionGatePassed = perms.allCriticalGranted,
-                excludedVpnPackages = excluded
+                excludedVpnPackages = excluded,
+                patchSources = sources,
+                installedGmsCorePackage = gmsCorePkg,
+                patchRules = it.patchRules.copy(
+                    gmscorePackage = gmsCorePkg ?: "app.revanced.android.gms"
+                )
             )
         }
         refreshInstalledApps(includeSystem = false)
         refreshPatchedBuilds()
+    }
+
+    private fun detectInstalledGmsCore(context: android.content.Context): String? {
+        val candidates = listOf("app.revanced.android.gms", "com.mgoogle.android.gms")
+        for (pkg in candidates) {
+            val found = runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+            if (found) return pkg
+        }
+        return null
+    }
+
+    fun addPatchSource(url: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isSyncingSource = true, sourceSyncError = null) }
+            runCatching {
+                PatchSourcesManager.fetchAndParseSource(url)
+            }.onSuccess { newSrc ->
+                val updated = _uiState.value.patchSources.filterNot { it.url == newSrc.url } + newSrc
+                PatchSourcesManager.saveSources(getApplication(), updated)
+                _uiState.update { it.copy(patchSources = updated, isSyncingSource = false) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSyncingSource = false,
+                        sourceSyncError = err.message ?: "Failed to fetch source"
+                    )
+                }
+            }
+        }
+    }
+
+    fun togglePatchSource(id: String) {
+        val updated = _uiState.value.patchSources.map {
+            if (it.id == id) it.copy(enabled = !it.enabled) else it
+        }
+        PatchSourcesManager.saveSources(getApplication(), updated)
+        _uiState.update { it.copy(patchSources = updated) }
+    }
+
+    fun deletePatchSource(id: String) {
+        val updated = _uiState.value.patchSources.filterNot { it.id == id }
+        PatchSourcesManager.saveSources(getApplication(), updated)
+        _uiState.update { it.copy(patchSources = updated) }
     }
 
     fun toggleExcludedVpnPackage(packageName: String) {
@@ -132,17 +184,6 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(isLoadingApps = true) }
             val apps = ApkExtractor.listInstalledApps(getApplication(), includeSystemApps = includeSystem)
             _uiState.update { it.copy(installedApps = apps, isLoadingApps = false) }
-
-            // Preload 96x96 ImageBitmaps off the main thread for stutter-free scrolling
-            val ctx = getApplication<Application>()
-            for (app in apps) {
-                if (!appIcons.containsKey(app.packageName)) {
-                    val bmp = ApkExtractor.loadAppIconBitmap(ctx, app.packageName, 96)
-                    if (bmp != null) {
-                        appIcons[app.packageName] = bmp
-                    }
-                }
-            }
         }
     }
 
@@ -168,7 +209,7 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 targetVersionName = app.versionName,
                 targetTotalSizeBytes = app.totalSizeBytes,
                 targetSplitCount = app.splitCount,
-                targetIcon = appIcons[app.packageName],
+                targetPackageInfo = app.packageInfo,
                 detectedPackages = emptyList(),
                 isScanningPackages = true,
                 currentScreen = CleanApkScreen.PatchRules
@@ -192,7 +233,7 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 targetVersionName = null,
                 targetTotalSizeBytes = 0L,
                 targetSplitCount = 0,
-                targetIcon = null,
+                targetPackageInfo = null,
                 detectedPackages = emptyList(),
                 isScanningPackages = true,
                 currentScreen = CleanApkScreen.PatchRules
@@ -287,10 +328,22 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                         targetVersionName = extracted.versionNameHint ?: it.targetVersionName,
                         targetTotalSizeBytes = extracted.totalSizeBytes,
                         targetSplitCount = extracted.splitApks.size,
-                        targetIcon = extracted.iconHint?.let { d ->
-                            ApkExtractor.drawableToScaledImageBitmap(d, 96)
-                        } ?: it.targetIcon
+                        targetPackageInfo = extracted.packageInfoHint ?: it.targetPackageInfo
                     )
+                }
+
+                // Merge enabled third-party patch sources into effective PatchRules
+                val externalPackages = state.patchSources
+                    .filter { it.enabled }
+                    .flatMap { it.packages }
+                val userPrefixes = state.patchRules.customPrefixesCsv
+                    .split(',', ';', '\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                val mergedPrefixes = (userPrefixes + externalPackages).distinct().joinToString(",")
+                val effectiveRules = state.patchRules.copy(customPrefixesCsv = mergedPrefixes)
+                if (externalPackages.isNotEmpty()) {
+                    appendLog("[PATCH] Loaded ${externalPackages.size} rule(s) from enabled third-party sources.")
                 }
 
                 // 2. Patch all classes*.dex (natural numeric order) in base.apk + feature splits
@@ -299,7 +352,7 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 val baseStats = ZipAlignRepackager.patchAndRepackageBaseApk(
                     inputBaseApk = extracted.baseApk,
                     outputBaseApk = alignedBaseApk,
-                    rules = state.patchRules,
+                    rules = effectiveRules,
                     stripManifest = true,
                     onLog = { appendLog(it) }
                 )
@@ -311,7 +364,7 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 val allPatchedMethods = baseStats.patchedMethods.toMutableList()
 
                 // 3. Sign base.apk and patch/sign every split APK permanently into getExternalFilesDir("patched")
-                val pkgName = extracted.packageNameHint ?: "external.apk"
+                val pkgName = baseStats.renamedPackageName ?: extracted.packageNameHint ?: "external.apk"
                 val permanentDir = PatchedBuildsManager.createBuildDirectory(context, pkgName)
                 val signedList = mutableListOf<File>()
 
@@ -321,13 +374,15 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 signedList.add(signedBase)
 
                 extracted.splitApks.forEach { splitFile ->
-                    val inputForSigning = if (ZipAlignRepackager.containsDexFiles(splitFile)) {
-                        appendLog("[PATCH] Patching DEX in split ${splitFile.name}...")
+                    val needsRepackage = ZipAlignRepackager.containsDexFiles(splitFile) ||
+                        (effectiveRules.enableMicrog && effectiveRules.renamePackageForMicrog)
+                    val inputForSigning = if (needsRepackage) {
+                        appendLog("[PATCH] Repackaging split ${splitFile.name}...")
                         val alignedSplit = File(workDir, "aligned_${splitFile.name}")
                         val splitStats = ZipAlignRepackager.patchAndRepackageBaseApk(
                             inputBaseApk = splitFile,
                             outputBaseApk = alignedSplit,
-                            rules = state.patchRules,
+                            rules = effectiveRules,
                             stripManifest = false,
                             onLog = { appendLog(it) }
                         )
@@ -376,6 +431,7 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         isPatching = false,
                         patchCompleted = true,
+                        targetPackageName = baseStats.renamedPackageName ?: it.targetPackageName,
                         patchedMethods = allPatchedMethods,
                         latestBuild = savedBuild,
                         signedApks = signedList

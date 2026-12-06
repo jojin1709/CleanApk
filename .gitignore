@@ -22,3 +22,8 @@ cleanapk_core/target/
 # OS / Misc
 .DS_Store
 Thumbs.db
+morphe-manager*/
+morphe-patches*/
+morphe-patcher*/
+MicroG RE*/
+MicroG-RE*/

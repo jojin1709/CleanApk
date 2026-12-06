@@ -39,8 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import android.content.pm.PackageInfo
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,7 +53,7 @@ fun PatchingConsoleScreen(
     versionName: String?,
     totalSizeBytes: Long,
     splitCount: Int,
-    iconBitmap: ImageBitmap?,
+    packageInfo: PackageInfo?,
     logs: List<String>,
     patchedMethods: List<String>,
     isPatching: Boolean,
@@ -94,7 +94,7 @@ fun PatchingConsoleScreen(
             versionName = versionName,
             totalSizeBytes = totalSizeBytes,
             splitCount = splitCount,
-            iconBitmap = iconBitmap
+            packageInfo = packageInfo
         )
 
         // Color-coded monospace terminal log

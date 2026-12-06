@@ -34,6 +34,9 @@ data class PatchRules(
     val bypassFlagSecure: Boolean = false,
     val stripManifestServices: Boolean = false,
     val blockObfuscatedStrings: Boolean = false,
+    val enableMicrog: Boolean = false,
+    val renamePackageForMicrog: Boolean = true,
+    val gmscorePackage: String = "app.revanced.android.gms",
     val customPrefixesCsv: String = ""
 )
 
@@ -58,6 +61,7 @@ object CleanApkBridge {
         disableFirebase: Boolean,
         bypassFlagSecure: Boolean,
         blockObfuscatedStrings: Boolean,
+        enableMicrog: Boolean,
         customPrefixesCsv: String
     ): String
 
@@ -76,6 +80,7 @@ object CleanApkBridge {
             disableFirebase = rules.disableFirebase,
             bypassFlagSecure = rules.bypassFlagSecure,
             blockObfuscatedStrings = rules.blockObfuscatedStrings,
+            enableMicrog = rules.enableMicrog,
             customPrefixesCsv = rules.customPrefixesCsv
         )
         val json = JSONObject(rawJson)

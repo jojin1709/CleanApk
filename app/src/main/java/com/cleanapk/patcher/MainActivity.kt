@@ -216,7 +216,6 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                 CleanApkScreen.AppPicker -> {
                     AppPickerScreen(
                         apps = state.installedApps,
-                        appIcons = viewModel.appIcons,
                         searchQuery = state.searchQuery,
                         showSystemApps = state.showSystemApps,
                         isLoading = state.isLoadingApps,
@@ -237,12 +236,19 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         versionName = state.targetVersionName,
                         totalSizeBytes = state.targetTotalSizeBytes,
                         splitCount = state.targetSplitCount,
-                        iconBitmap = state.targetIcon,
+                        packageInfo = state.targetPackageInfo,
                         rules = state.patchRules,
                         detectedPackages = state.detectedPackages,
                         isScanningPackages = state.isScanningPackages,
+                        patchSources = state.patchSources,
+                        isSyncingSource = state.isSyncingSource,
+                        sourceSyncError = state.sourceSyncError,
+                        installedGmsCorePackage = state.installedGmsCorePackage,
                         onRulesChange = viewModel::updateRules,
                         onAddCustomPackage = viewModel::appendCustomPackagePrefix,
+                        onAddPatchSource = viewModel::addPatchSource,
+                        onTogglePatchSource = viewModel::togglePatchSource,
+                        onDeletePatchSource = viewModel::deletePatchSource,
                         onStartPatching = viewModel::startPatching,
                         modifier = Modifier.padding(innerPadding)
                     )
@@ -255,7 +261,7 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         versionName = state.targetVersionName,
                         totalSizeBytes = state.targetTotalSizeBytes,
                         splitCount = state.targetSplitCount,
-                        iconBitmap = state.targetIcon,
+                        packageInfo = state.targetPackageInfo,
                         logs = state.consoleLogs,
                         patchedMethods = state.patchedMethods,
                         isPatching = state.isPatching,

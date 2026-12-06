@@ -2,15 +2,10 @@ package com.cleanapk.patcher.pipeline
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import java.io.FileOutputStream
 
@@ -24,7 +19,8 @@ data class InstalledAppInfo(
     val sourceDir: String,
     val splitSourceDirs: List<String>,
     val totalSizeBytes: Long,
-    val isSystemApp: Boolean
+    val isSystemApp: Boolean,
+    val packageInfo: PackageInfo
 ) {
     val splitCount: Int get() = splitSourceDirs.size
 }
@@ -36,7 +32,7 @@ data class ExtractedApkSet(
     val packageNameHint: String?,
     val appNameHint: String?,
     val versionNameHint: String?,
-    val iconHint: Drawable?,
+    val packageInfoHint: PackageInfo?,
     val baseApk: File,
     val splitApks: List<File>,
     val totalSizeBytes: Long
@@ -80,34 +76,10 @@ object ApkExtractor {
                 sourceDir = sourceDir,
                 splitSourceDirs = splits,
                 totalSizeBytes = totalSize,
-                isSystemApp = isSystem
+                isSystemApp = isSystem,
+                packageInfo = pkgInfo
             )
         }.sortedBy { it.appName.lowercase() }
-    }
-
-    /**
-     * Loads and downscales an installed app's launcher icon to [sizePx]x[sizePx] on a background thread.
-     */
-    fun loadAppIconBitmap(context: Context, packageName: String, sizePx: Int = 96): ImageBitmap? {
-        return runCatching {
-            val drawable = context.packageManager.getApplicationIcon(packageName)
-            drawableToScaledImageBitmap(drawable, sizePx)
-        }.getOrNull()
-    }
-
-    fun drawableToScaledImageBitmap(drawable: Drawable, sizePx: Int = 96): ImageBitmap {
-        if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            val src = drawable.bitmap
-            if (src.width == sizePx && src.height == sizePx) {
-                return src.asImageBitmap()
-            }
-            return Bitmap.createScaledBitmap(src, sizePx, sizePx, true).asImageBitmap()
-        }
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
-        return bmp.asImageBitmap()
     }
 
     /**
@@ -142,7 +114,7 @@ object ApkExtractor {
             packageNameHint = app.packageName,
             appNameHint = app.appName,
             versionNameHint = app.versionName,
-            iconHint = null,
+            packageInfoHint = app.packageInfo,
             baseApk = baseDest,
             splitApks = splitFiles,
             totalSizeBytes = totalBytes
@@ -184,13 +156,12 @@ object ApkExtractor {
             publicSourceDir = baseDest.absolutePath
         }
         val appName = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }
-        val icon = appInfo?.let { runCatching { pm.getApplicationIcon(it) }.getOrNull() }
 
         return ExtractedApkSet(
             packageNameHint = pkgInfo?.packageName,
             appNameHint = appName,
             versionNameHint = pkgInfo?.versionName,
-            iconHint = icon,
+            packageInfoHint = pkgInfo,
             baseApk = baseDest,
             splitApks = emptyList(),
             totalSizeBytes = baseDest.length()

@@ -13,6 +13,7 @@ pub struct PatchConfig {
     pub disable_firebase: bool,
     pub bypass_flag_secure: bool,
     pub block_obfuscated_strings: bool,
+    pub enable_microg: bool,
     pub custom_prefixes: Vec<String>,
 }
 
@@ -125,6 +126,13 @@ fn format_readable_method(class_desc: &str, method_name: &str) -> String {
 }
 
 fn is_target_class(descriptor: &str, config: &PatchConfig, custom_norm: &[String]) -> bool {
+    if config.enable_microg
+        && (descriptor.starts_with("Lcom/google/android/gms/auth/")
+            || descriptor.starts_with("Lcom/google/android/gms/signin/")
+            || descriptor.starts_with("Lcom/google/android/gms/common/"))
+    {
+        return false;
+    }
     if config.block_admob
         && (descriptor.starts_with("Lcom/google/android/gms/ads/")
             || descriptor.starts_with("Lcom/google/android/gms/internal/ads/")
@@ -808,6 +816,7 @@ mod tests {
             disable_firebase: false,
             bypass_flag_secure: false,
             block_obfuscated_strings: false,
+            enable_microg: false,
             custom_prefixes: vec![],
         };
 
@@ -843,6 +852,7 @@ mod tests {
             disable_firebase: false,
             bypass_flag_secure: true,
             block_obfuscated_strings: true,
+            enable_microg: false,
             custom_prefixes: vec![],
         };
 

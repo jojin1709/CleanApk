@@ -1,6 +1,6 @@
 package com.cleanapk.patcher.ui.components
 
-import androidx.compose.foundation.Image
+import android.content.pm.PackageInfo
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,9 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import java.util.Locale
 
 @Composable
@@ -32,7 +32,7 @@ fun TargetAppHeaderCard(
     versionName: String?,
     totalSizeBytes: Long,
     splitCount: Int,
-    iconBitmap: ImageBitmap?,
+    packageInfo: PackageInfo?,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -47,9 +47,9 @@ fun TargetAppHeaderCard(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (iconBitmap != null) {
-                Image(
-                    bitmap = iconBitmap,
+            if (packageInfo != null) {
+                AsyncImage(
+                    model = packageInfo,
                     contentDescription = appName,
                     modifier = Modifier
                         .size(52.dp)
