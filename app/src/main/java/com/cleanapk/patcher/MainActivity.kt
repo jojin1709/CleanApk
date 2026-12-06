@@ -13,10 +13,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -32,9 +36,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cleanapk.patcher.ui.CleanApkScreen
 import com.cleanapk.patcher.ui.CleanApkViewModel
+import com.cleanapk.patcher.ui.MainTab
 import com.cleanapk.patcher.ui.screens.AppPickerScreen
 import com.cleanapk.patcher.ui.screens.PatchRulesScreen
+import com.cleanapk.patcher.ui.screens.PatchedBuildsScreen
 import com.cleanapk.patcher.ui.screens.PatchingConsoleScreen
+import com.cleanapk.patcher.ui.screens.PermissionGateScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,10 +84,25 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
         }
     }
 
-    val title = when (state.currentScreen) {
-        CleanApkScreen.AppPicker -> "CleanApk • Select App"
-        CleanApkScreen.PatchRules -> "CleanApk • Patch Rules"
-        CleanApkScreen.PatchingConsole -> "CleanApk • Console"
+    val uninstallLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.onUninstallActivityReturned()
+    }
+
+    if (!state.permissionGatePassed) {
+        PermissionGateScreen(onContinue = viewModel::dismissPermissionGate)
+        return
+    }
+
+    val isRootView = state.activeTab == MainTab.PatchedBuilds ||
+        state.currentScreen == CleanApkScreen.AppPicker
+
+    val title = when {
+        state.activeTab == MainTab.PatchedBuilds -> "CleanApk • Patched Builds"
+        state.currentScreen == CleanApkScreen.AppPicker -> "CleanApk • Select App"
+        state.currentScreen == CleanApkScreen.PatchRules -> "CleanApk • Patch Rules"
+        else -> "CleanApk • Console"
     }
 
     Scaffold(
@@ -88,7 +110,7 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
             TopAppBar(
                 title = { Text(title) },
                 navigationIcon = {
-                    if (state.currentScreen != CleanApkScreen.AppPicker && !state.isPatching) {
+                    if (!isRootView && !state.isPatching) {
                         IconButton(
                             onClick = {
                                 val prev = when (state.currentScreen) {
@@ -104,48 +126,105 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (isRootView) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = state.activeTab == MainTab.PatchApps,
+                        onClick = { viewModel.selectTab(MainTab.PatchApps) },
+                        icon = { Icon(Icons.Default.Build, contentDescription = "Patch Apps") },
+                        label = { Text("Patch Apps") }
+                    )
+                    NavigationBarItem(
+                        selected = state.activeTab == MainTab.PatchedBuilds,
+                        onClick = { viewModel.selectTab(MainTab.PatchedBuilds) },
+                        icon = { Icon(Icons.Default.Inventory2, contentDescription = "Patched Builds") },
+                        label = { Text("Patched Builds") }
+                    )
+                }
+            }
         }
     ) { innerPadding ->
-        when (state.currentScreen) {
-            CleanApkScreen.AppPicker -> {
-                AppPickerScreen(
-                    apps = state.installedApps,
-                    searchQuery = state.searchQuery,
-                    isLoading = state.isLoadingApps,
-                    onSearchQueryChange = viewModel::onSearchQueryChange,
-                    onSelectApp = viewModel::selectInstalledApp,
-                    onPickExternalApk = {
-                        apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
-                    },
-                    modifier = Modifier.padding(innerPadding)
-                )
-            }
+        if (state.activeTab == MainTab.PatchedBuilds) {
+            PatchedBuildsScreen(
+                builds = state.savedBuilds,
+                exportMessage = state.exportMessage,
+                isInstalling = state.isInstalling,
+                onInstallBuild = { build ->
+                    viewModel.handleSmartInstall(
+                        apks = build.apkFiles,
+                        packageName = build.packageName,
+                        launchUninstallIntent = { uninstallLauncher.launch(it) }
+                    )
+                },
+                onExportBuild = viewModel::exportBuildToDownloads,
+                onDeleteBuild = viewModel::deleteBuild,
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else {
+            when (state.currentScreen) {
+                CleanApkScreen.AppPicker -> {
+                    AppPickerScreen(
+                        apps = state.installedApps,
+                        searchQuery = state.searchQuery,
+                        showSystemApps = state.showSystemApps,
+                        isLoading = state.isLoadingApps,
+                        onSearchQueryChange = viewModel::onSearchQueryChange,
+                        onToggleShowSystemApps = viewModel::toggleShowSystemApps,
+                        onSelectApp = viewModel::selectInstalledApp,
+                        onPickExternalApk = {
+                            apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+                        },
+                        modifier = Modifier.padding(innerPadding)
+                    )
+                }
 
-            CleanApkScreen.PatchRules -> {
-                PatchRulesScreen(
-                    selectedApp = state.selectedApp,
-                    externalApkLabel = state.externalApkLabel,
-                    rules = state.patchRules,
-                    onRulesChange = viewModel::updateRules,
-                    onStartPatching = viewModel::startPatching,
-                    modifier = Modifier.padding(innerPadding)
-                )
-            }
+                CleanApkScreen.PatchRules -> {
+                    PatchRulesScreen(
+                        appName = state.targetAppName,
+                        packageName = state.targetPackageName,
+                        versionName = state.targetVersionName,
+                        totalSizeBytes = state.targetTotalSizeBytes,
+                        splitCount = state.targetSplitCount,
+                        icon = state.targetIcon,
+                        rules = state.patchRules,
+                        onRulesChange = viewModel::updateRules,
+                        onStartPatching = viewModel::startPatching,
+                        modifier = Modifier.padding(innerPadding)
+                    )
+                }
 
-            CleanApkScreen.PatchingConsole -> {
-                PatchingConsoleScreen(
-                    logs = state.consoleLogs,
-                    isPatching = state.isPatching,
-                    patchCompleted = state.patchCompleted,
-                    isInstalling = state.isInstalling,
-                    installSuccess = state.installSuccess,
-                    targetPackageName = state.targetPackageName,
-                    signatureConflictPackage = state.signatureConflictPackage,
-                    installError = state.installError,
-                    onInstallClick = viewModel::installPatchedApks,
-                    onUninstallOriginalClick = viewModel::uninstallTargetPackage,
-                    modifier = Modifier.padding(innerPadding)
-                )
+                CleanApkScreen.PatchingConsole -> {
+                    PatchingConsoleScreen(
+                        appName = state.targetAppName,
+                        packageName = state.targetPackageName,
+                        versionName = state.targetVersionName,
+                        totalSizeBytes = state.targetTotalSizeBytes,
+                        splitCount = state.targetSplitCount,
+                        icon = state.targetIcon,
+                        logs = state.consoleLogs,
+                        patchedMethods = state.patchedMethods,
+                        isPatching = state.isPatching,
+                        patchCompleted = state.patchCompleted,
+                        isWaitingForUninstall = state.isWaitingForUninstall,
+                        isInstalling = state.isInstalling,
+                        installSuccess = state.installSuccess,
+                        signatureConflictPackage = state.signatureConflictPackage,
+                        installError = state.installError,
+                        exportMessage = state.exportMessage,
+                        onInstallClick = {
+                            viewModel.handleSmartInstall(
+                                launchUninstallIntent = { uninstallLauncher.launch(it) }
+                            )
+                        },
+                        onExportClick = {
+                            state.latestBuild?.let { viewModel.exportBuildToDownloads(it) }
+                        },
+                        onUninstallOriginalClick = viewModel::uninstallTargetPackage,
+                        modifier = Modifier.padding(innerPadding)
+                    )
+                }
             }
         }
     }

@@ -9,16 +9,21 @@ data class DexPatchResult(
     val classesScanned: Int,
     val methodsPatched: Int,
     val methodsSkipped: Int,
+    val patchedMethods: List<String> = emptyList(),
     val error: String? = null
 )
 
 /**
- * Patch configuration flags passed from Kotlin UI/Pipeline to the Rust JNI engine.
+ * Patch configuration flags passed from Kotlin UI/Pipeline to the Rust JNI engine & Manifest cleaner.
  */
 data class PatchRules(
     val blockAdmob: Boolean = true,
     val blockUnityMeta: Boolean = true,
+    val blockOtherAds: Boolean = true,
+    val blockAttribution: Boolean = true,
     val disableFirebase: Boolean = true,
+    val bypassFlagSecure: Boolean = false,
+    val stripManifestServices: Boolean = true,
     val customPrefixesCsv: String = ""
 )
 
@@ -38,7 +43,10 @@ object CleanApkBridge {
         dexBytes: ByteArray,
         blockAdmob: Boolean,
         blockUnityMeta: Boolean,
+        blockOtherAds: Boolean,
+        blockAttribution: Boolean,
         disableFirebase: Boolean,
+        bypassFlagSecure: Boolean,
         customPrefixesCsv: String
     ): String
 
@@ -50,15 +58,27 @@ object CleanApkBridge {
             dexBytes = dexBytes,
             blockAdmob = rules.blockAdmob,
             blockUnityMeta = rules.blockUnityMeta,
+            blockOtherAds = rules.blockOtherAds,
+            blockAttribution = rules.blockAttribution,
             disableFirebase = rules.disableFirebase,
+            bypassFlagSecure = rules.bypassFlagSecure,
             customPrefixesCsv = rules.customPrefixesCsv
         )
         val json = JSONObject(rawJson)
         val error = if (json.isNull("error")) null else json.optString("error")
+        val methodsArray = json.optJSONArray("patched_methods")
+        val methodsList = buildList {
+            if (methodsArray != null) {
+                for (i in 0 until methodsArray.length()) {
+                    add(methodsArray.optString(i))
+                }
+            }
+        }
         return DexPatchResult(
             classesScanned = json.optInt("classes_scanned", 0),
             methodsPatched = json.optInt("methods_patched", 0),
             methodsSkipped = json.optInt("methods_skipped", 0),
+            patchedMethods = methodsList,
             error = error
         )
     }

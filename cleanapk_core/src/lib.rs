@@ -10,7 +10,7 @@ use patcher::{patch_dex_in_place, PatchConfig};
 fn error_json(msg: &str) -> String {
     let escaped = msg.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
-        r#"{{"classes_scanned":0,"methods_patched":0,"methods_skipped":0,"error":"{}"}}"#,
+        r#"{{"classes_scanned":0,"methods_patched":0,"methods_skipped":0,"patched_methods":[],"error":"{}"}}"#,
         escaped
     )
 }
@@ -18,7 +18,7 @@ fn error_json(msg: &str) -> String {
 /// JNI entrypoint exposed to `com.cleanapk.patcher.CleanApkBridge.patchDexBuffer`.
 ///
 /// Mutates `dex_bytes` in-place when patches are applied and returns a JSON summary string:
-/// `{"classes_scanned":N,"methods_patched":M,"methods_skipped":K,"error":null}`
+/// `{"classes_scanned":N,"methods_patched":M,"methods_skipped":K,"patched_methods":[...],"error":null}`
 #[no_mangle]
 pub extern "system" fn Java_com_cleanapk_patcher_CleanApkBridge_patchDexBuffer<'local>(
     mut env: JNIEnv<'local>,
@@ -26,7 +26,10 @@ pub extern "system" fn Java_com_cleanapk_patcher_CleanApkBridge_patchDexBuffer<'
     dex_bytes: JByteArray<'local>,
     block_admob: jboolean,
     block_unity_meta: jboolean,
+    block_other_ads: jboolean,
+    block_attribution: jboolean,
     disable_firebase: jboolean,
+    bypass_flag_secure: jboolean,
     custom_prefixes_csv: JString<'local>,
 ) -> jstring {
     let result_json = (|| -> Result<String, String> {
@@ -56,7 +59,10 @@ pub extern "system" fn Java_com_cleanapk_patcher_CleanApkBridge_patchDexBuffer<'
         let config = PatchConfig {
             block_admob: block_admob == JNI_TRUE,
             block_unity_meta: block_unity_meta == JNI_TRUE,
+            block_other_ads: block_other_ads == JNI_TRUE,
+            block_attribution: block_attribution == JNI_TRUE,
             disable_firebase: disable_firebase == JNI_TRUE,
+            bypass_flag_secure: bypass_flag_secure == JNI_TRUE,
             custom_prefixes,
         };
 

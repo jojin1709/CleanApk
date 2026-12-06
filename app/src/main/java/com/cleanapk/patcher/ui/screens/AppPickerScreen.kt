@@ -1,9 +1,5 @@
 package com.cleanapk.patcher.ui.screens
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,17 +33,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cleanapk.patcher.pipeline.InstalledAppInfo
+import com.cleanapk.patcher.ui.components.formatFileSize
+import com.cleanapk.patcher.ui.components.toBitmapSafely
 
 @Composable
 fun AppPickerScreen(
     apps: List<InstalledAppInfo>,
     searchQuery: String,
+    showSystemApps: Boolean,
     isLoading: Boolean,
     onSearchQueryChange: (String) -> Unit,
+    onToggleShowSystemApps: (Boolean) -> Unit,
     onSelectApp: (InstalledAppInfo) -> Unit,
     onPickExternalApk: () -> Unit,
     modifier: Modifier = Modifier
@@ -64,8 +67,26 @@ fun AppPickerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = !showSystemApps,
+                onClick = { onToggleShowSystemApps(false) },
+                label = { Text("User Apps") }
+            )
+            FilterChip(
+                selected = showSystemApps,
+                onClick = { onToggleShowSystemApps(true) },
+                label = { Text("Show System Apps") }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
@@ -75,7 +96,7 @@ fun AppPickerScreen(
             singleLine = true
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedButton(
             onClick = onPickExternalApk,
@@ -86,7 +107,7 @@ fun AppPickerScreen(
             Text("Select External APK")
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -137,7 +158,9 @@ private fun AppListItem(
                 Image(
                     bitmap = iconBitmap,
                     contentDescription = app.appName,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             } else {
                 Spacer(modifier = Modifier.size(44.dp))
@@ -153,7 +176,7 @@ private fun AppListItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = app.packageName,
+                    text = "${app.packageName} • ${formatFileSize(app.totalSizeBytes)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -174,15 +197,4 @@ private fun AppListItem(
             )
         }
     }
-}
-
-private fun Drawable.toBitmapSafely(sizePx: Int = 96): Bitmap {
-    if (this is BitmapDrawable && bitmap != null) {
-        return bitmap
-    }
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    setBounds(0, 0, canvas.width, canvas.height)
-    draw(canvas)
-    return bmp
 }

@@ -1,5 +1,6 @@
 package com.cleanapk.patcher.ui.screens
 
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -22,12 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cleanapk.patcher.PatchRules
-import com.cleanapk.patcher.pipeline.InstalledAppInfo
+import com.cleanapk.patcher.ui.components.TargetAppHeaderCard
 
 @Composable
 fun PatchRulesScreen(
-    selectedApp: InstalledAppInfo?,
-    externalApkLabel: String?,
+    appName: String,
+    packageName: String?,
+    versionName: String?,
+    totalSizeBytes: Long,
+    splitCount: Int,
+    icon: Drawable?,
     rules: PatchRules,
     onRulesChange: ((PatchRules) -> PatchRules) -> Unit,
     onStartPatching: () -> Unit,
@@ -38,35 +42,16 @@ fun PatchRulesScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "Target Application",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = selectedApp?.appName ?: externalApkLabel ?: "Unknown APK",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                if (selectedApp != null) {
-                    Text(
-                        text = "${selectedApp.packageName} • v${selectedApp.versionName} " +
-                            "(${selectedApp.splitCount + 1} APK file${if (selectedApp.splitCount > 0) "s" else ""})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-        }
+        TargetAppHeaderCard(
+            appName = appName,
+            packageName = packageName,
+            versionName = versionName,
+            totalSizeBytes = totalSizeBytes,
+            splitCount = splitCount,
+            icon = icon
+        )
 
         RuleToggleCard(
             title = "Block Google AdMob",
@@ -83,10 +68,38 @@ fun PatchRulesScreen(
         )
 
         RuleToggleCard(
+            title = "Other Ad Networks",
+            subtitle = "AppLovin, IronSource, Pangle (ByteDance), and Vungle",
+            checked = rules.blockOtherAds,
+            onCheckedChange = { checked -> onRulesChange { it.copy(blockOtherAds = checked) } }
+        )
+
+        RuleToggleCard(
+            title = "Attribution & Analytics",
+            subtitle = "AppsFlyer, Mixpanel, and Adjust SDKs",
+            checked = rules.blockAttribution,
+            onCheckedChange = { checked -> onRulesChange { it.copy(blockAttribution = checked) } }
+        )
+
+        RuleToggleCard(
             title = "Disable Firebase Analytics & Crashlytics",
             subtitle = "Stubs logEvent, recordException & collection toggles",
             checked = rules.disableFirebase,
             onCheckedChange = { checked -> onRulesChange { it.copy(disableFirebase = checked) } }
+        )
+
+        RuleToggleCard(
+            title = "Allow Screenshots (Bypass FLAG_SECURE)",
+            subtitle = "NOPs Window.setFlags / addFlags(FLAG_SECURE) calls",
+            checked = rules.bypassFlagSecure,
+            onCheckedChange = { checked -> onRulesChange { it.copy(bypassFlagSecure = checked) } }
+        )
+
+        RuleToggleCard(
+            title = "Strip Ad & Tracker Manifest Services",
+            subtitle = "Neutralizes AdActivity, FirebaseInitProvider & ad services in AndroidManifest.xml",
+            checked = rules.stripManifestServices,
+            onCheckedChange = { checked -> onRulesChange { it.copy(stripManifestServices = checked) } }
         )
 
         OutlinedTextField(
@@ -94,14 +107,14 @@ fun PatchRulesScreen(
             onValueChange = { text -> onRulesChange { it.copy(customPrefixesCsv = text) } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Custom Package Prefix Filter (optional)") },
-            placeholder = { Text("e.g. com.applovin., com.ironsource.") },
+            placeholder = { Text("e.g. com.custom.ads., com.tracker.") },
             supportingText = {
                 Text("Comma-separated package prefixes whose void/boolean methods will be stubbed.")
             },
             minLines = 2
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Button(
             onClick = onStartPatching,

@@ -6,10 +6,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import java.io.File
 import java.io.FileInputStream
+import java.security.MessageDigest
+
+enum class TargetInstallState {
+    NotInstalled,
+    InstalledSameSignature,
+    InstalledDifferentSignature
+}
 
 sealed class InstallStatus {
     data object Success : InstallStatus()
@@ -133,10 +141,55 @@ object SessionInstaller {
     }
 
     /**
+     * Checks whether [targetPackageName] is currently installed and whether its signing
+     * certificate matches CleanApk's persistent keystore.
+     */
+    fun checkInstallState(context: Context, targetPackageName: String?): TargetInstallState {
+        if (targetPackageName.isNullOrBlank()) return TargetInstallState.NotInstalled
+        val pm = context.packageManager
+        val pkgInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageInfo(
+                    targetPackageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(targetPackageName, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull() ?: return TargetInstallState.NotInstalled
+
+        val cleanApkDigest = ApkSignerManager.getCleanApkCertSha256(context)
+        val md = MessageDigest.getInstance("SHA-256")
+        val installedDigests: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo
+            val certs = signingInfo?.apkContentsSigners ?: signingInfo?.signingCertificateHistory
+            certs?.map { md.digest(it.toByteArray()) }.orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures?.map { md.digest(it.toByteArray()) }.orEmpty()
+        }
+
+        val matches = installedDigests.any { it.contentEquals(cleanApkDigest) }
+        return if (matches) {
+            TargetInstallState.InstalledSameSignature
+        } else {
+            TargetInstallState.InstalledDifferentSignature
+        }
+    }
+
+    /**
+     * Creates an uninstall intent for [packageName] to use with `StartActivityForResult`.
+     */
+    fun createUninstallIntent(packageName: String): Intent {
+        return Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))
+    }
+
+    /**
      * Launches Android's system uninstall dialog for [packageName] to resolve signature conflicts.
      */
     fun launchUninstall(context: Context, packageName: String) {
-        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+        val intent = createUninstallIntent(packageName).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)

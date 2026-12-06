@@ -28,6 +28,12 @@ object ApkSignerManager {
     private const val KEY_ALIAS = "cleanapk"
     private val STORE_PASSWORD = "cleanapk_store_pass".toCharArray()
 
+    fun getCleanApkCertSha256(context: Context): ByteArray {
+        val signerConfig = loadOrCreateSignerConfig(context)
+        val cert = signerConfig.certificates.first()
+        return java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+    }
+
     fun signApk(
         context: Context,
         inputApk: File,

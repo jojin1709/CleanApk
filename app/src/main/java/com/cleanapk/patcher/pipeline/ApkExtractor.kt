@@ -18,6 +18,8 @@ data class InstalledAppInfo(
     val versionName: String,
     val sourceDir: String,
     val splitSourceDirs: List<String>,
+    val totalSizeBytes: Long,
+    val isSystemApp: Boolean,
     val icon: Drawable?
 ) {
     val splitCount: Int get() = splitSourceDirs.size
@@ -28,16 +30,25 @@ data class InstalledAppInfo(
  */
 data class ExtractedApkSet(
     val packageNameHint: String?,
+    val appNameHint: String?,
+    val versionNameHint: String?,
+    val iconHint: Drawable?,
     val baseApk: File,
-    val splitApks: List<File>
+    val splitApks: List<File>,
+    val totalSizeBytes: Long
 )
 
 object ApkExtractor {
 
     /**
-     * Lists installed non-system user applications (including updated system apps).
+     * Lists installed applications. When [includeSystemApps] is false (default),
+     * packages with [ApplicationInfo.FLAG_SYSTEM] (like Android System WebView or Main components)
+     * are excluded.
      */
-    fun listInstalledUserApps(context: Context): List<InstalledAppInfo> {
+    fun listInstalledApps(
+        context: Context,
+        includeSystemApps: Boolean = false
+    ): List<InstalledAppInfo> {
         val pm = context.packageManager
         val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0))
@@ -51,11 +62,11 @@ object ApkExtractor {
             if (pkgInfo.packageName == context.packageName) return@mapNotNull null
 
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-            if (isSystem && !isUpdatedSystem) return@mapNotNull null
+            if (!includeSystemApps && isSystem) return@mapNotNull null
 
             val sourceDir = appInfo.sourceDir ?: return@mapNotNull null
             val splits = appInfo.splitSourceDirs?.toList().orEmpty()
+            val totalSize = File(sourceDir).length() + splits.sumOf { File(it).length() }
             val label = pm.getApplicationLabel(appInfo).toString()
             val icon = runCatching { pm.getApplicationIcon(appInfo) }.getOrNull()
 
@@ -65,6 +76,8 @@ object ApkExtractor {
                 versionName = pkgInfo.versionName ?: "1.0",
                 sourceDir = sourceDir,
                 splitSourceDirs = splits,
+                totalSizeBytes = totalSize,
+                isSystemApp = isSystem,
                 icon = icon
             )
         }.sortedBy { it.appName.lowercase() }
@@ -84,7 +97,7 @@ object ApkExtractor {
         File(app.sourceDir).inputStream().use { input ->
             FileOutputStream(baseDest).use { output -> input.copyTo(output) }
         }
-        onLog("Copied base.apk (${baseDest.length() / 1024} KB)")
+        onLog("[EXTRACT] Copied base.apk (${baseDest.length() / 1024} KB)")
 
         val splitFiles = app.splitSourceDirs.mapIndexed { index, splitPath ->
             val src = File(splitPath)
@@ -93,14 +106,19 @@ object ApkExtractor {
             src.inputStream().use { input ->
                 FileOutputStream(dest).use { output -> input.copyTo(output) }
             }
-            onLog("Copied split: $destName (${dest.length() / 1024} KB)")
+            onLog("[EXTRACT] Copied split: $destName (${dest.length() / 1024} KB)")
             dest
         }
 
+        val totalBytes = baseDest.length() + splitFiles.sumOf { it.length() }
         return ExtractedApkSet(
             packageNameHint = app.packageName,
+            appNameHint = app.appName,
+            versionNameHint = app.versionName,
+            iconHint = app.icon,
             baseApk = baseDest,
-            splitApks = splitFiles
+            splitApks = splitFiles,
+            totalSizeBytes = totalBytes
         )
     }
 
@@ -121,22 +139,34 @@ object ApkExtractor {
         inputStream.use { input ->
             FileOutputStream(baseDest).use { output -> input.copyTo(output) }
         }
-        onLog("Imported external APK (${baseDest.length() / 1024} KB)")
+        onLog("[EXTRACT] Imported external APK (${baseDest.length() / 1024} KB)")
 
+        val pm = context.packageManager
         val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.getPackageArchiveInfo(
+            pm.getPackageArchiveInfo(
                 baseDest.absolutePath,
                 PackageManager.PackageInfoFlags.of(0)
             )
         } else {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageArchiveInfo(baseDest.absolutePath, 0)
+            pm.getPackageArchiveInfo(baseDest.absolutePath, 0)
         }
+
+        val appInfo = pkgInfo?.applicationInfo?.apply {
+            sourceDir = baseDest.absolutePath
+            publicSourceDir = baseDest.absolutePath
+        }
+        val appName = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }
+        val icon = appInfo?.let { runCatching { pm.getApplicationIcon(it) }.getOrNull() }
 
         return ExtractedApkSet(
             packageNameHint = pkgInfo?.packageName,
+            appNameHint = appName,
+            versionNameHint = pkgInfo?.versionName,
+            iconHint = icon,
             baseApk = baseDest,
-            splitApks = emptyList()
+            splitApks = emptyList(),
+            totalSizeBytes = baseDest.length()
         )
     }
 }
