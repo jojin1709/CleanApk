@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.net.VpnService
-import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -13,28 +12,44 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cleanapk.patcher.ui.CleanApkScreen
 import com.cleanapk.patcher.ui.CleanApkViewModel
@@ -45,6 +60,7 @@ import com.cleanapk.patcher.ui.screens.PatchRulesScreen
 import com.cleanapk.patcher.ui.screens.PatchedBuildsScreen
 import com.cleanapk.patcher.ui.screens.PatchingConsoleScreen
 import com.cleanapk.patcher.ui.screens.PermissionGateScreen
+import com.cleanapk.patcher.ui.screens.SourcesScreen
 import com.cleanapk.patcher.ui.theme.CleanApkTheme
 import com.cleanapk.patcher.vpn.AdBlockVpnService
 
@@ -55,24 +71,42 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        val initialDeepLink = extractAddSourceUrl(intent)
         setContent {
             CleanApkTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    CleanApkApp()
+                    CleanApkApp(initialDeepLinkUrl = initialDeepLink)
                 }
             }
         }
+    }
+
+    private fun extractAddSourceUrl(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (data.scheme == "cleanapk" && data.host == "add-source") {
+            return data.getQueryParameter("url")
+        }
+        return null
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
+fun CleanApkApp(
+    initialDeepLinkUrl: String? = null,
+    viewModel: CleanApkViewModel = viewModel()
+) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+
+    LaunchedEffect(initialDeepLinkUrl) {
+        if (!initialDeepLinkUrl.isNullOrBlank()) {
+            viewModel.handleDeepLinkSource(initialDeepLinkUrl)
+        }
+    }
 
     val apkPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -108,112 +142,113 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
         return
     }
 
-    val isRootView = state.activeTab == MainTab.PatchedBuilds ||
-        state.activeTab == MainTab.NetworkShield ||
+    val isRootView = state.activeTab != MainTab.PatchApps ||
         state.currentScreen == CleanApkScreen.AppPicker
 
+    val showTopBar = !(isRootView && state.activeTab == MainTab.PatchApps)
+
     val title = when {
-        state.activeTab == MainTab.PatchedBuilds -> "CleanApk • Patched Builds"
-        state.activeTab == MainTab.NetworkShield -> "CleanApk • Network Shield"
-        state.currentScreen == CleanApkScreen.AppPicker -> "CleanApk • Select App"
-        state.currentScreen == CleanApkScreen.PatchRules -> "CleanApk • Patch Rules"
-        else -> "CleanApk • Console"
+        state.activeTab == MainTab.Sources -> "Patch Sources"
+        state.activeTab == MainTab.PatchedBuilds -> "Patched Builds"
+        state.activeTab == MainTab.NetworkShield -> "Network Shield"
+        state.currentScreen == CleanApkScreen.PatchRules -> "Patch Rules"
+        else -> "Patching Console"
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    if (!isRootView && !state.isPatching) {
-                        IconButton(
-                            onClick = {
-                                val prev = when (state.currentScreen) {
-                                    CleanApkScreen.PatchRules -> CleanApkScreen.AppPicker
-                                    CleanApkScreen.PatchingConsole -> CleanApkScreen.PatchRules
-                                    CleanApkScreen.AppPicker -> CleanApkScreen.AppPicker
+            if (showTopBar) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = { Text(title) },
+                    navigationIcon = {
+                        if (!isRootView && !state.isPatching) {
+                            IconButton(
+                                onClick = {
+                                    val prev = when (state.currentScreen) {
+                                        CleanApkScreen.PatchRules -> CleanApkScreen.AppPicker
+                                        CleanApkScreen.PatchingConsole -> CleanApkScreen.PatchRules
+                                        CleanApkScreen.AppPicker -> CleanApkScreen.AppPicker
+                                    }
+                                    viewModel.navigateTo(prev)
                                 }
-                                viewModel.navigateTo(prev)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                             }
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
-                }
-            )
-        },
-        bottomBar = {
-            if (isRootView) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = state.activeTab == MainTab.PatchApps,
-                        onClick = { viewModel.selectTab(MainTab.PatchApps) },
-                        icon = { Icon(Icons.Default.Build, contentDescription = "Patch Apps") },
-                        label = { Text("Patch Apps") }
-                    )
-                    NavigationBarItem(
-                        selected = state.activeTab == MainTab.PatchedBuilds,
-                        onClick = { viewModel.selectTab(MainTab.PatchedBuilds) },
-                        icon = { Icon(Icons.Default.Inventory2, contentDescription = "Patched Builds") },
-                        label = { Text("Patched Builds") }
-                    )
-                    NavigationBarItem(
-                        selected = state.activeTab == MainTab.NetworkShield,
-                        onClick = { viewModel.selectTab(MainTab.NetworkShield) },
-                        icon = { Icon(Icons.Default.Shield, contentDescription = "Network Shield") },
-                        label = { Text("Network Shield") }
-                    )
-                }
+                )
             }
         }
     ) { innerPadding ->
-        if (state.activeTab == MainTab.NetworkShield) {
-            NetworkShieldScreen(
-                stats = vpnStats,
-                installedApps = state.installedApps,
-                excludedPackages = state.excludedVpnPackages,
-                onToggleExcludedPackage = viewModel::toggleExcludedVpnPackage,
-                onToggleShield = {
-                    if (vpnStats.isRunning) {
-                        context.startService(
-                            Intent(context, AdBlockVpnService::class.java).apply {
-                                action = AdBlockVpnService.ACTION_STOP
-                            }
-                        )
-                    } else {
-                        val prepIntent = VpnService.prepare(context)
-                        if (prepIntent != null) {
-                            vpnPermissionLauncher.launch(prepIntent)
-                        } else {
-                            context.startService(
-                                Intent(context, AdBlockVpnService::class.java).apply {
-                                    action = AdBlockVpnService.ACTION_START
-                                }
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.padding(innerPadding)
-            )
-        } else if (state.activeTab == MainTab.PatchedBuilds) {
-            PatchedBuildsScreen(
-                builds = state.savedBuilds,
-                exportMessage = state.exportMessage,
-                isInstalling = state.isInstalling,
-                onInstallBuild = { build ->
-                    viewModel.handleSmartInstall(
-                        apks = build.apkFiles,
-                        packageName = build.packageName,
-                        launchUninstallIntent = { uninstallLauncher.launch(it) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when {
+                state.activeTab == MainTab.Sources -> {
+                    SourcesScreen(
+                        patchSources = state.patchSources,
+                        isSyncingSource = state.isSyncingSource,
+                        sourceSyncError = state.sourceSyncError,
+                        pendingDeepLinkUrl = state.pendingDeepLinkUrl,
+                        onDismissDeepLink = viewModel::dismissDeepLinkSource,
+                        onAddPatchSource = viewModel::addPatchSource,
+                        onTogglePatchSource = viewModel::togglePatchSource,
+                        onDeletePatchSource = viewModel::deletePatchSource
                     )
-                },
-                onExportBuild = viewModel::exportBuildToDownloads,
-                onDeleteBuild = viewModel::deleteBuild,
-                modifier = Modifier.padding(innerPadding)
-            )
-        } else {
-            when (state.currentScreen) {
-                CleanApkScreen.AppPicker -> {
+                }
+
+                state.activeTab == MainTab.NetworkShield -> {
+                    NetworkShieldScreen(
+                        stats = vpnStats,
+                        installedApps = state.installedApps,
+                        excludedPackages = state.excludedVpnPackages,
+                        onToggleExcludedPackage = viewModel::toggleExcludedVpnPackage,
+                        onToggleShield = {
+                            if (vpnStats.isRunning) {
+                                context.startService(
+                                    Intent(context, AdBlockVpnService::class.java).apply {
+                                        action = AdBlockVpnService.ACTION_STOP
+                                    }
+                                )
+                            } else {
+                                val prepIntent = VpnService.prepare(context)
+                                if (prepIntent != null) {
+                                    vpnPermissionLauncher.launch(prepIntent)
+                                } else {
+                                    context.startService(
+                                        Intent(context, AdBlockVpnService::class.java).apply {
+                                            action = AdBlockVpnService.ACTION_START
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
+
+                state.activeTab == MainTab.PatchedBuilds -> {
+                    PatchedBuildsScreen(
+                        builds = state.savedBuilds,
+                        exportMessage = state.exportMessage,
+                        isInstalling = state.isInstalling,
+                        onInstallBuild = { build ->
+                            viewModel.handleSmartInstall(
+                                apks = build.apkFiles,
+                                packageName = build.packageName,
+                                launchUninstallIntent = { uninstallLauncher.launch(it) }
+                            )
+                        },
+                        onExportBuild = viewModel::exportBuildToDownloads,
+                        onDeleteBuild = viewModel::deleteBuild
+                    )
+                }
+
+                state.currentScreen == CleanApkScreen.AppPicker -> {
                     AppPickerScreen(
                         apps = state.installedApps,
                         searchQuery = state.searchQuery,
@@ -224,12 +259,11 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         onSelectApp = viewModel::selectInstalledApp,
                         onPickExternalApk = {
                             apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
-                        },
-                        modifier = Modifier.padding(innerPadding)
+                        }
                     )
                 }
 
-                CleanApkScreen.PatchRules -> {
+                state.currentScreen == CleanApkScreen.PatchRules -> {
                     PatchRulesScreen(
                         appName = state.targetAppName,
                         packageName = state.targetPackageName,
@@ -249,12 +283,11 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         onAddPatchSource = viewModel::addPatchSource,
                         onTogglePatchSource = viewModel::togglePatchSource,
                         onDeletePatchSource = viewModel::deletePatchSource,
-                        onStartPatching = viewModel::startPatching,
-                        modifier = Modifier.padding(innerPadding)
+                        onStartPatching = viewModel::startPatching
                     )
                 }
 
-                CleanApkScreen.PatchingConsole -> {
+                else -> {
                     PatchingConsoleScreen(
                         appName = state.targetAppName,
                         packageName = state.targetPackageName,
@@ -280,10 +313,115 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         onExportClick = {
                             state.latestBuild?.let { viewModel.exportBuildToDownloads(it) }
                         },
-                        onUninstallOriginalClick = viewModel::uninstallTargetPackage,
-                        modifier = Modifier.padding(innerPadding)
+                        onUninstallOriginalClick = viewModel::uninstallTargetPackage
                     )
                 }
+            }
+
+            // Morphe-style floating pill bottom navigation bar
+            if (isRootView) {
+                FloatingPillBottomBar(
+                    activeTab = state.activeTab,
+                    onSelectTab = viewModel::selectTab,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingPillBottomBar(
+    activeTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = Color(0xFF1A2028),
+        border = BorderStroke(1.dp, Color(0xFF2B3544)),
+        shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PillNavItem(
+                label = "Sources",
+                icon = Icons.Default.Extension,
+                selected = activeTab == MainTab.Sources,
+                onClick = { onSelectTab(MainTab.Sources) },
+                modifier = Modifier.weight(1f)
+            )
+            PillNavItem(
+                label = "Apps",
+                icon = Icons.Default.Apps,
+                selected = activeTab == MainTab.PatchApps,
+                onClick = { onSelectTab(MainTab.PatchApps) },
+                modifier = Modifier.weight(1f)
+            )
+            PillNavItem(
+                label = "Shield",
+                icon = Icons.Default.Shield,
+                selected = activeTab == MainTab.NetworkShield,
+                onClick = { onSelectTab(MainTab.NetworkShield) },
+                modifier = Modifier.weight(1f)
+            )
+            PillNavItem(
+                label = "Builds",
+                icon = Icons.Default.Inventory2,
+                selected = activeTab == MainTab.PatchedBuilds,
+                onClick = { onSelectTab(MainTab.PatchedBuilds) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PillNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (selected) Color(0xFF0E3E4B) else Color.Transparent
+    val contentColor = if (selected) Color(0xFF34D399) else Color(0xFF94A3B8)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = bgColor
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor
+                )
             }
         }
     }

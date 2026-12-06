@@ -107,6 +107,13 @@ flowchart LR
 
 ---
 
+## Credits & Community
+
+- **[Morphe](https://morphe.software)** & **[Morphe Manager](https://github.com/MorpheApp/morphe-manager)** — Inspiration for the zero-lag Coil + `AppIconLoader` pipeline, MicroG (`GmsCore`) redirection, and sleek dark Material 3 UX.
+- **[Morphe Patches Community](https://morphe-patches.software/)** — Community-maintained third-party patch bundles and sources directory.
+
+---
+
 ## License
 
 **Copyright (c) 2026 JOJIN JOHN. All Rights Reserved.**

@@ -1,5 +1,7 @@
 package com.cleanapk.patcher.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,30 +16,46 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.cleanapk.patcher.pipeline.InstalledAppInfo
 import com.cleanapk.patcher.ui.components.formatFileSize
+
+private val CARD_GRADIENTS = listOf(
+    listOf(Color(0xFF7F1D3A), Color(0xFF0F4C5C)),
+    listOf(Color(0xFF0B4F8A), Color(0xFF0F5E5E)),
+    listOf(Color(0xFF9A3412), Color(0xFF115E59)),
+    listOf(Color(0xFF14532D), Color(0xFF0F4C5C))
+)
 
 @Composable
 fun AppPickerScreen(
@@ -51,6 +69,8 @@ fun AppPickerScreen(
     onPickExternalApk: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showSearchBar by remember { mutableStateOf(false) }
+
     val filteredApps = remember(apps, searchQuery) {
         if (searchQuery.isBlank()) {
             apps
@@ -65,47 +85,74 @@ fun AppPickerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp)
     ) {
+        // Morphe-inspired header with brand + 3 circular action buttons
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FilterChip(
-                selected = !showSystemApps,
-                onClick = { onToggleShowSystemApps(false) },
-                label = { Text("User Apps") }
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = Color(0xFF10B981), fontWeight = FontWeight.Bold)) {
+                        append("Clean")
+                    }
+                    withStyle(SpanStyle(color = Color(0xFFF1F5F9), fontWeight = FontWeight.SemiBold)) {
+                        append("Apk")
+                    }
+                },
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f)
             )
-            FilterChip(
-                selected = showSystemApps,
-                onClick = { onToggleShowSystemApps(true) },
-                label = { Text("Show System Apps") }
+
+            CircleHeaderButton(
+                icon = Icons.Default.FilterList,
+                contentDescription = if (showSystemApps) "Showing System Apps" else "User Apps Only",
+                highlighted = showSystemApps,
+                onClick = { onToggleShowSystemApps(!showSystemApps) }
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            CircleHeaderButton(
+                icon = Icons.Default.FolderOpen,
+                contentDescription = "Select External APK",
+                highlighted = false,
+                onClick = onPickExternalApk
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            CircleHeaderButton(
+                icon = Icons.Default.Search,
+                contentDescription = "Search Apps",
+                highlighted = showSearchBar,
+                onClick = {
+                    showSearchBar = !showSearchBar
+                    if (!showSearchBar) onSearchQueryChange("")
+                }
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search installed apps or package name") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-            singleLine = true
+        Text(
+            text = if (showSystemApps) "All installed packages (${filteredApps.size})" else "Ready to clean? Pick an app",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 10.dp)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onPickExternalApk,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.FolderOpen, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Select External APK")
+        AnimatedVisibility(visible = showSearchBar) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                placeholder = { Text("Search apps or package name") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp)
+            )
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
 
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -121,16 +168,17 @@ fun AppPickerScreen(
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 104.dp)
             ) {
-                items(
+                itemsIndexed(
                     items = filteredApps,
-                    key = { it.packageName },
-                    contentType = { "app_item" }
-                ) { app ->
-                    AppListItem(
+                    key = { _, app -> app.packageName },
+                    contentType = { _, _ -> "app_item" }
+                ) { index, app ->
+                    GradientAppCard(
                         app = app,
+                        gradientColors = CARD_GRADIENTS[index % CARD_GRADIENTS.size],
                         onClick = { onSelectApp(app) }
                     )
                 }
@@ -140,58 +188,75 @@ fun AppPickerScreen(
 }
 
 @Composable
-private fun AppListItem(
-    app: InstalledAppInfo,
+private fun CircleHeaderButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    highlighted: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
+    Surface(
+        shape = CircleShape,
+        color = if (highlighted) Color(0xFF0E4B5A) else Color(0xFF1E242C),
+        modifier = Modifier.size(40.dp)
+    ) {
+        IconButton(onClick = onClick) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (highlighted) Color(0xFF34D399) else Color(0xFFE2E8F0),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GradientAppCard(
+    app: InstalledAppInfo,
+    gradientColors: List<Color>,
+    onClick: () -> Unit
+) {
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.horizontalGradient(gradientColors))
             .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AsyncImage(
                 model = app.packageInfo,
                 contentDescription = app.appName,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(12.dp))
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = app.appName,
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(2.dp))
+                val splitTag = if (app.splitCount > 0) "Split ×${app.splitCount + 1}" else "Single APK"
                 Text(
-                    text = "${app.packageName} • ${formatFileSize(app.totalSizeBytes)}",
+                    text = "v${app.versionName} • ${formatFileSize(app.totalSizeBytes)} • $splitTag",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.82f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            AssistChip(
-                onClick = onClick,
-                label = {
-                    Text(
-                        text = if (app.splitCount > 0) "Split ×${app.splitCount + 1}" else "Single APK",
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            )
         }
     }
 }

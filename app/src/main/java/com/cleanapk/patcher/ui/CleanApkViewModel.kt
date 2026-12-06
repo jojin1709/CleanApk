@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 enum class MainTab {
+    Sources,
     PatchApps,
     PatchedBuilds,
     NetworkShield
@@ -63,6 +64,7 @@ data class CleanApkUiState(
     val patchSources: List<PatchSourceConfig> = emptyList(),
     val isSyncingSource: Boolean = false,
     val sourceSyncError: String? = null,
+    val pendingDeepLinkUrl: String? = null,
     val installedGmsCorePackage: String? = null,
     val patchRules: PatchRules = PatchRules(),
     val consoleLogs: List<String> = emptyList(),
@@ -143,6 +145,19 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
         }
         PatchSourcesManager.saveSources(getApplication(), updated)
         _uiState.update { it.copy(patchSources = updated) }
+    }
+
+    fun handleDeepLinkSource(url: String) {
+        _uiState.update {
+            it.copy(
+                activeTab = MainTab.Sources,
+                pendingDeepLinkUrl = url
+            )
+        }
+    }
+
+    fun dismissDeepLinkSource() {
+        _uiState.update { it.copy(pendingDeepLinkUrl = null) }
     }
 
     fun deletePatchSource(id: String) {
