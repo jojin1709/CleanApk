@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
@@ -34,16 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cleanapk.patcher.pipeline.InstalledAppInfo
 import com.cleanapk.patcher.ui.components.formatFileSize
-import com.cleanapk.patcher.ui.components.toBitmapSafely
 
 @Composable
 fun AppPickerScreen(
     apps: List<InstalledAppInfo>,
+    appIcons: Map<String, ImageBitmap>,
     searchQuery: String,
     showSystemApps: Boolean,
     isLoading: Boolean,
@@ -127,7 +128,11 @@ fun AppPickerScreen(
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
                 items(filteredApps, key = { it.packageName }) { app ->
-                    AppListItem(app = app, onClick = { onSelectApp(app) })
+                    AppListItem(
+                        app = app,
+                        iconBitmap = appIcons[app.packageName],
+                        onClick = { onSelectApp(app) }
+                    )
                 }
             }
         }
@@ -137,12 +142,9 @@ fun AppPickerScreen(
 @Composable
 private fun AppListItem(
     app: InstalledAppInfo,
+    iconBitmap: ImageBitmap?,
     onClick: () -> Unit
 ) {
-    val iconBitmap = remember(app.packageName) {
-        app.icon?.toBitmapSafely()?.asImageBitmap()
-    }
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -163,7 +165,12 @@ private fun AppListItem(
                         .clip(RoundedCornerShape(10.dp))
                 )
             } else {
-                Spacer(modifier = Modifier.size(44.dp))
+                Icon(
+                    imageVector = Icons.Default.Android,
+                    contentDescription = app.appName,
+                    modifier = Modifier.size(44.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(modifier = Modifier.width(12.dp))

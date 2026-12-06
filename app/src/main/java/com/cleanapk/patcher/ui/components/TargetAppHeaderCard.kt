@@ -1,9 +1,5 @@
 package com.cleanapk.patcher.ui.components
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,11 +17,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -37,13 +32,9 @@ fun TargetAppHeaderCard(
     versionName: String?,
     totalSizeBytes: Long,
     splitCount: Int,
-    icon: Drawable?,
+    iconBitmap: ImageBitmap?,
     modifier: Modifier = Modifier
 ) {
-    val iconBitmap = remember(packageName, icon) {
-        icon?.toBitmapSafely()?.asImageBitmap()
-    }
-
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer
@@ -111,15 +102,4 @@ fun formatFileSize(bytes: Long): String {
     if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
     val mb = kb / 1024.0
     return String.format(Locale.US, "%.2f MB", mb)
-}
-
-fun Drawable.toBitmapSafely(sizePx: Int = 96): Bitmap {
-    if (this is BitmapDrawable && bitmap != null) {
-        return bitmap
-    }
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    setBounds(0, 0, canvas.width, canvas.height)
-    draw(canvas)
-    return bmp
 }

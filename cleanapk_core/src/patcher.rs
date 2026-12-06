@@ -68,16 +68,8 @@ const ACC_STATIC: u32 = 0x0008;
 const FLAG_SECURE_CONST: u16 = 0x2000;
 
 const AD_STRING_FINGERPRINTS: &[&str] = &[
-    "doubleclick.net",
-    "googlesyndication.com",
-    "googleadservices.com",
-    "admob",
-    "applovin.com",
-    "unityads",
-    "ironsrc.com",
-    "inmobi.com",
-    "pangolin-sdk",
-    "qq.com",
+    "googleads.g.doubleclick.net",
+    "https://googlesyndication.com",
     "ca-app-pub-",
 ];
 

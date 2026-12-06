@@ -1,6 +1,5 @@
 package com.cleanapk.patcher.ui.screens
 
-import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import com.cleanapk.patcher.DetectedPackage
 import com.cleanapk.patcher.PatchRules
@@ -39,7 +39,7 @@ fun PatchRulesScreen(
     versionName: String?,
     totalSizeBytes: Long,
     splitCount: Int,
-    icon: Drawable?,
+    iconBitmap: ImageBitmap?,
     rules: PatchRules,
     detectedPackages: List<DetectedPackage>,
     isScanningPackages: Boolean,
@@ -61,7 +61,7 @@ fun PatchRulesScreen(
             versionName = versionName,
             totalSizeBytes = totalSizeBytes,
             splitCount = splitCount,
-            icon = icon
+            iconBitmap = iconBitmap
         )
 
         RuleToggleCard(
@@ -100,8 +100,8 @@ fun PatchRulesScreen(
         )
 
         RuleToggleCard(
-            title = "Block Obfuscated Ad Endpoints",
-            subtitle = "String-pool fingerprints (doubleclick.net, googlesyndication, ca-app-pub-, etc.)",
+            title = "Block Obfuscated Ad Endpoints (String Fingerprints)",
+            subtitle = "Aggressive (May crash apps with tamper checks). Stubs methods referencing exact ad domains (doubleclick, googlesyndication, ca-app-pub-).",
             checked = rules.blockObfuscatedStrings,
             onCheckedChange = { checked -> onRulesChange { it.copy(blockObfuscatedStrings = checked) } }
         )
@@ -114,8 +114,8 @@ fun PatchRulesScreen(
         )
 
         RuleToggleCard(
-            title = "Strip Ad & Tracker Manifest Services",
-            subtitle = "Neutralizes AdActivity, FirebaseInitProvider & ad services in AndroidManifest.xml",
+            title = "Strip Ad & Tracker Manifest Activities",
+            subtitle = "Aggressive (May crash apps with tamper checks). Neutralizes standalone AdActivity declarations in AndroidManifest.xml.",
             checked = rules.stripManifestServices,
             onCheckedChange = { checked -> onRulesChange { it.copy(stripManifestServices = checked) } }
         )

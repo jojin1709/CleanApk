@@ -3,9 +3,14 @@ package com.cleanapk.patcher.pipeline
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import java.io.FileOutputStream
 
@@ -19,8 +24,7 @@ data class InstalledAppInfo(
     val sourceDir: String,
     val splitSourceDirs: List<String>,
     val totalSizeBytes: Long,
-    val isSystemApp: Boolean,
-    val icon: Drawable?
+    val isSystemApp: Boolean
 ) {
     val splitCount: Int get() = splitSourceDirs.size
 }
@@ -68,7 +72,6 @@ object ApkExtractor {
             val splits = appInfo.splitSourceDirs?.toList().orEmpty()
             val totalSize = File(sourceDir).length() + splits.sumOf { File(it).length() }
             val label = pm.getApplicationLabel(appInfo).toString()
-            val icon = runCatching { pm.getApplicationIcon(appInfo) }.getOrNull()
 
             InstalledAppInfo(
                 packageName = pkgInfo.packageName,
@@ -77,10 +80,34 @@ object ApkExtractor {
                 sourceDir = sourceDir,
                 splitSourceDirs = splits,
                 totalSizeBytes = totalSize,
-                isSystemApp = isSystem,
-                icon = icon
+                isSystemApp = isSystem
             )
         }.sortedBy { it.appName.lowercase() }
+    }
+
+    /**
+     * Loads and downscales an installed app's launcher icon to [sizePx]x[sizePx] on a background thread.
+     */
+    fun loadAppIconBitmap(context: Context, packageName: String, sizePx: Int = 96): ImageBitmap? {
+        return runCatching {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            drawableToScaledImageBitmap(drawable, sizePx)
+        }.getOrNull()
+    }
+
+    fun drawableToScaledImageBitmap(drawable: Drawable, sizePx: Int = 96): ImageBitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            val src = drawable.bitmap
+            if (src.width == sizePx && src.height == sizePx) {
+                return src.asImageBitmap()
+            }
+            return Bitmap.createScaledBitmap(src, sizePx, sizePx, true).asImageBitmap()
+        }
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return bmp.asImageBitmap()
     }
 
     /**
@@ -115,7 +142,7 @@ object ApkExtractor {
             packageNameHint = app.packageName,
             appNameHint = app.appName,
             versionNameHint = app.versionName,
-            iconHint = app.icon,
+            iconHint = null,
             baseApk = baseDest,
             splitApks = splitFiles,
             totalSizeBytes = totalBytes

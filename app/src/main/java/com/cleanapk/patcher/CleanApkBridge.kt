@@ -32,8 +32,8 @@ data class PatchRules(
     val blockAttribution: Boolean = true,
     val disableFirebase: Boolean = true,
     val bypassFlagSecure: Boolean = false,
-    val stripManifestServices: Boolean = true,
-    val blockObfuscatedStrings: Boolean = true,
+    val stripManifestServices: Boolean = false,
+    val blockObfuscatedStrings: Boolean = false,
     val customPrefixesCsv: String = ""
 )
 

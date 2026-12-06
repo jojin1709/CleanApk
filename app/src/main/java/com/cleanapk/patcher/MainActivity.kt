@@ -8,11 +8,12 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,12 +27,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,32 +45,27 @@ import com.cleanapk.patcher.ui.screens.PatchRulesScreen
 import com.cleanapk.patcher.ui.screens.PatchedBuildsScreen
 import com.cleanapk.patcher.ui.screens.PatchingConsoleScreen
 import com.cleanapk.patcher.ui.screens.PermissionGateScreen
+import com.cleanapk.patcher.ui.theme.CleanApkTheme
 import com.cleanapk.patcher.vpn.AdBlockVpnService
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             CleanApkTheme {
-                CleanApkApp()
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    CleanApkApp()
+                }
             }
         }
     }
-}
-
-@Composable
-private fun CleanApkTheme(content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val darkTheme = isSystemInDarkTheme()
-    val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = colorScheme, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -223,6 +216,7 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                 CleanApkScreen.AppPicker -> {
                     AppPickerScreen(
                         apps = state.installedApps,
+                        appIcons = viewModel.appIcons,
                         searchQuery = state.searchQuery,
                         showSystemApps = state.showSystemApps,
                         isLoading = state.isLoadingApps,
@@ -243,7 +237,7 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         versionName = state.targetVersionName,
                         totalSizeBytes = state.targetTotalSizeBytes,
                         splitCount = state.targetSplitCount,
-                        icon = state.targetIcon,
+                        iconBitmap = state.targetIcon,
                         rules = state.patchRules,
                         detectedPackages = state.detectedPackages,
                         isScanningPackages = state.isScanningPackages,
@@ -261,7 +255,7 @@ fun CleanApkApp(viewModel: CleanApkViewModel = viewModel()) {
                         versionName = state.targetVersionName,
                         totalSizeBytes = state.targetTotalSizeBytes,
                         splitCount = state.targetSplitCount,
-                        icon = state.targetIcon,
+                        iconBitmap = state.targetIcon,
                         logs = state.consoleLogs,
                         patchedMethods = state.patchedMethods,
                         isPatching = state.isPatching,

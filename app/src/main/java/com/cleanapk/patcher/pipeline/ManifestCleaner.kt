@@ -7,10 +7,9 @@ import java.nio.charset.StandardCharsets
 /**
  * Lightweight in-place Android Binary XML (AXML) cleaner for `AndroidManifest.xml`.
  *
- * Scans `RES_XML_START_ELEMENT_TYPE` (`0x0102`) for `<activity>`, `<service>`, `<receiver>`,
- * and `<provider>` tags whose `android:name` matches known ad/analytics SDK components,
- * and neutralizes them in-place in `RES_STRING_POOL_TYPE` (`0x0001`) by replacing `"com."`
- * with `"off."` — preserving exact UTF-8/UTF-16 byte lengths and all string pool offsets.
+ * Only targets standalone ad `<activity>` declarations (`AdActivity`, `applovin.adview.`,
+ * `AdUnitActivity`) so critical initializers like `FirebaseInitProvider` and
+ * `AppMeasurementContentProvider` are never broken.
  */
 object ManifestCleaner {
 
@@ -19,23 +18,12 @@ object ManifestCleaner {
     private const val RES_XML_START_ELEMENT_TYPE = 0x0102
     private const val UTF8_FLAG = 0x0100
 
-    private val COMPONENT_TAGS = setOf("activity", "service", "receiver", "provider")
+    private val COMPONENT_TAGS = setOf("activity")
 
     private val TARGET_PREFIXES = listOf(
-        "com.google.android.gms.ads.",
-        "com.google.firebase.provider.FirebaseInitProvider",
-        "com.google.firebase.analytics.",
-        "com.google.firebase.crashlytics.",
-        "com.applovin.",
-        "com.ironsource.",
-        "com.bytedance.sdk.openadsdk.",
-        "com.vungle.",
-        "com.mbridge.",
-        "com.unity3d.ads.",
-        "com.facebook.ads.",
-        "com.appsflyer.",
-        "com.mixpanel.",
-        "com.adjust.sdk."
+        "com.google.android.gms.ads.AdActivity",
+        "com.applovin.adview.",
+        "com.unity3d.services.ads.adunit.AdUnitActivity"
     )
 
     data class ManifestCleanResult(
@@ -53,7 +41,6 @@ object ManifestCleaner {
             return ManifestCleanResult(emptyList())
         }
 
-        // Locate RES_STRING_POOL_TYPE
         var offset = fileHeaderSize
         var poolOffset = -1
         while (offset + 8 <= fileSize) {
@@ -85,10 +72,8 @@ object ManifestCleaner {
             var p = poolDataBase + relOff
             if (p < 0 || p >= fileSize) return null
             return if (isUtf8) {
-                // Skip UTF-16 length
                 if ((axml[p].toInt() and 0x80) != 0) p += 2 else p += 1
                 if (p >= fileSize) return null
-                // Read UTF-8 byte length
                 val u8Len = if ((axml[p].toInt() and 0x80) != 0) {
                     if (p + 1 >= fileSize) return null
                     val hi = axml[p].toInt() and 0x7F
@@ -127,7 +112,6 @@ object ManifestCleaner {
                 p += if ((axml[p].toInt() and 0x80) != 0) 2 else 1
                 p += if ((axml[p].toInt() and 0x80) != 0) 2 else 1
                 if (p + 4 > fileSize) return false
-                // Replace "com." with "off."
                 if (axml[p] == 'c'.code.toByte() &&
                     axml[p + 1] == 'o'.code.toByte() &&
                     axml[p + 2] == 'm'.code.toByte() &&
@@ -156,7 +140,6 @@ object ManifestCleaner {
             return false
         }
 
-        // Collect string indices used as android:name on <activity>, <service>, <receiver>, <provider>
         val candidateStringIndices = linkedSetOf<Int>()
         var scanOff = fileHeaderSize
         while (scanOff + 8 <= fileSize) {

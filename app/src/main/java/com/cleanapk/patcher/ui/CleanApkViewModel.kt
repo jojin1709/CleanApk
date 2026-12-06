@@ -1,8 +1,11 @@
 package com.cleanapk.patcher.ui
 
 import android.app.Application
-import android.graphics.drawable.Drawable
+import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cleanapk.patcher.DetectedPackage
@@ -17,7 +20,6 @@ import com.cleanapk.patcher.pipeline.SessionInstaller
 import com.cleanapk.patcher.pipeline.TargetInstallState
 import com.cleanapk.patcher.pipeline.ZipAlignRepackager
 import com.cleanapk.patcher.ui.screens.checkCleanApkPermissions
-import android.content.Intent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +57,7 @@ data class CleanApkUiState(
     val targetVersionName: String? = null,
     val targetTotalSizeBytes: Long = 0L,
     val targetSplitCount: Int = 0,
-    val targetIcon: Drawable? = null,
+    val targetIcon: ImageBitmap? = null,
     val isScanningPackages: Boolean = false,
     val detectedPackages: List<DetectedPackage> = emptyList(),
     val patchRules: PatchRules = PatchRules(),
@@ -81,6 +83,8 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(CleanApkUiState())
     val uiState: StateFlow<CleanApkUiState> = _uiState.asStateFlow()
+
+    val appIcons: SnapshotStateMap<String, ImageBitmap> = mutableStateMapOf()
 
     init {
         val perms = checkCleanApkPermissions(application)
@@ -128,6 +132,17 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(isLoadingApps = true) }
             val apps = ApkExtractor.listInstalledApps(getApplication(), includeSystemApps = includeSystem)
             _uiState.update { it.copy(installedApps = apps, isLoadingApps = false) }
+
+            // Preload 96x96 ImageBitmaps off the main thread for stutter-free scrolling
+            val ctx = getApplication<Application>()
+            for (app in apps) {
+                if (!appIcons.containsKey(app.packageName)) {
+                    val bmp = ApkExtractor.loadAppIconBitmap(ctx, app.packageName, 96)
+                    if (bmp != null) {
+                        appIcons[app.packageName] = bmp
+                    }
+                }
+            }
         }
     }
 
@@ -153,7 +168,7 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                 targetVersionName = app.versionName,
                 targetTotalSizeBytes = app.totalSizeBytes,
                 targetSplitCount = app.splitCount,
-                targetIcon = app.icon,
+                targetIcon = appIcons[app.packageName],
                 detectedPackages = emptyList(),
                 isScanningPackages = true,
                 currentScreen = CleanApkScreen.PatchRules
@@ -272,7 +287,9 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                         targetVersionName = extracted.versionNameHint ?: it.targetVersionName,
                         targetTotalSizeBytes = extracted.totalSizeBytes,
                         targetSplitCount = extracted.splitApks.size,
-                        targetIcon = extracted.iconHint ?: it.targetIcon
+                        targetIcon = extracted.iconHint?.let { d ->
+                            ApkExtractor.drawableToScaledImageBitmap(d, 96)
+                        } ?: it.targetIcon
                     )
                 }
 

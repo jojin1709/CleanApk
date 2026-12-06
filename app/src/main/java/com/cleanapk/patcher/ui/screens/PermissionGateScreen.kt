@@ -120,6 +120,7 @@ fun PermissionGateScreen(
 
     LaunchedEffect(status.allCriticalGranted) {
         if (status.allCriticalGranted) {
+            kotlinx.coroutines.delay(600)
             onContinue()
         }
     }
@@ -223,15 +224,23 @@ fun PermissionGateScreen(
             ) {
                 Text("Grant All Permissions")
             }
-        }
-
-        OutlinedButton(
-            onClick = onContinue,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-        ) {
-            Text("Continue to CleanApk")
+            OutlinedButton(
+                onClick = onContinue,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("Continue to CleanApk")
+            }
+        } else {
+            Button(
+                onClick = onContinue,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text("Continue to CleanApk")
+            }
         }
 
         TextButton(
