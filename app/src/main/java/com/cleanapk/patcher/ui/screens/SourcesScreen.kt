@@ -1,8 +1,13 @@
 package com.cleanapk.patcher.ui.screens
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLink
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -32,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,8 +53,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.cleanapk.patcher.pipeline.PatchSourceConfig
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SourcesScreen(
     patchSources: List<PatchSourceConfig>,
@@ -62,6 +73,8 @@ fun SourcesScreen(
 ) {
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var showBrowseWebView by remember { mutableStateOf(false) }
+    var interceptedSourceUrl by remember { mutableStateOf<String?>(null) }
     var urlInput by remember { mutableStateOf("") }
 
     Column(
@@ -84,13 +97,7 @@ fun SourcesScreen(
                 Text("Add Source Link")
             }
             OutlinedButton(
-                onClick = {
-                    val intent = Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://morphe-patches.software")
-                    )
-                    context.startActivity(intent)
-                },
+                onClick = { showBrowseWebView = true },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -201,11 +208,14 @@ fun SourcesScreen(
         }
     }
 
-    val activeUrlToConfirm = pendingDeepLinkUrl
+    val activeUrlToConfirm = interceptedSourceUrl ?: pendingDeepLinkUrl
     if (activeUrlToConfirm != null) {
         var preRelease by remember { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = onDismissDeepLink,
+            onDismissRequest = {
+                interceptedSourceUrl = null
+                onDismissDeepLink()
+            },
             title = { Text("Add Patch Source?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -245,6 +255,7 @@ fun SourcesScreen(
                 Button(
                     onClick = {
                         onAddPatchSource(activeUrlToConfirm)
+                        interceptedSourceUrl = null
                         onDismissDeepLink()
                     }
                 ) {
@@ -252,11 +263,91 @@ fun SourcesScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismissDeepLink) {
+                TextButton(
+                    onClick = {
+                        interceptedSourceUrl = null
+                        onDismissDeepLink()
+                    }
+                ) {
                     Text("Cancel")
                 }
             }
         )
+    }
+
+    if (showBrowseWebView) {
+        Dialog(
+            onDismissRequest = { showBrowseWebView = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "morphe-patches.software",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                showBrowseWebView = false
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://morphe-patches.software"))
+                                )
+                            }
+                        ) {
+                            Text("Open Chrome")
+                        }
+                        IconButton(onClick = { showBrowseWebView = false }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close")
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val uri = request?.url ?: return false
+                                            val scheme = uri.scheme?.lowercase()
+                                            val isAddLink = scheme == "morphe" ||
+                                                scheme == "cleanapk" ||
+                                                (uri.host == "morphe.software" && (uri.path?.startsWith("/add") == true))
+                                            if (isAddLink) {
+                                                val extracted = uri.getQueryParameter("url")
+                                                    ?: uri.getQueryParameter("source")
+                                                    ?: uri.getQueryParameter("bundle")
+                                                    ?: uri.getQueryParameter("repo")
+                                                    ?: uri.toString()
+                                                interceptedSourceUrl = extracted
+                                                showBrowseWebView = false
+                                                return true
+                                            }
+                                            return false
+                                        }
+                                    }
+                                    loadUrl("https://morphe-patches.software")
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (showAddDialog) {

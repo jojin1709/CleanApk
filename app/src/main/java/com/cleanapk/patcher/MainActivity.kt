@@ -28,7 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,34 +60,56 @@ import com.cleanapk.patcher.ui.screens.PatchRulesScreen
 import com.cleanapk.patcher.ui.screens.PatchedBuildsScreen
 import com.cleanapk.patcher.ui.screens.PatchingConsoleScreen
 import com.cleanapk.patcher.ui.screens.PermissionGateScreen
+import com.cleanapk.patcher.ui.screens.SettingsScreen
 import com.cleanapk.patcher.ui.screens.SourcesScreen
 import com.cleanapk.patcher.ui.theme.CleanApkTheme
 import com.cleanapk.patcher.vpn.AdBlockVpnService
 
 class MainActivity : ComponentActivity() {
+    private val deepLinkEvents = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        val initialDeepLink = extractAddSourceUrl(intent)
+        deepLinkEvents.value = extractAddSourceUrl(intent)
         setContent {
             CleanApkTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    CleanApkApp(initialDeepLinkUrl = initialDeepLink)
+                    val pendingLink by deepLinkEvents.collectAsState()
+                    CleanApkApp(
+                        initialDeepLinkUrl = pendingLink,
+                        onDeepLinkConsumed = { deepLinkEvents.value = null }
+                    )
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractAddSourceUrl(intent)?.let { url ->
+            deepLinkEvents.value = url
+        }
+    }
+
     private fun extractAddSourceUrl(intent: Intent?): String? {
         val data = intent?.data ?: return null
-        if (data.scheme == "cleanapk" && data.host == "add-source") {
+        val scheme = data.scheme?.lowercase()
+        if (scheme == "cleanapk" || scheme == "morphe" ||
+            (scheme == "https" && data.host == "morphe.software")
+        ) {
             return data.getQueryParameter("url")
+                ?: data.getQueryParameter("source")
+                ?: data.getQueryParameter("bundle")
+                ?: data.getQueryParameter("repo")
+                ?: data.toString()
         }
         return null
     }
@@ -97,6 +119,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CleanApkApp(
     initialDeepLinkUrl: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     viewModel: CleanApkViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -105,6 +128,7 @@ fun CleanApkApp(
     LaunchedEffect(initialDeepLinkUrl) {
         if (!initialDeepLinkUrl.isNullOrBlank()) {
             viewModel.handleDeepLinkSource(initialDeepLinkUrl)
+            onDeepLinkConsumed()
         }
     }
 
@@ -151,6 +175,7 @@ fun CleanApkApp(
         state.activeTab == MainTab.Sources -> "Patch Sources"
         state.activeTab == MainTab.PatchedBuilds -> "Patched Builds"
         state.activeTab == MainTab.NetworkShield -> "Network Shield"
+        state.activeTab == MainTab.Settings -> "Settings"
         state.currentScreen == CleanApkScreen.PatchRules -> "Patch Rules"
         else -> "Patching Console"
     }
@@ -164,7 +189,11 @@ fun CleanApkApp(
                     ),
                     title = { Text(title) },
                     navigationIcon = {
-                        if (!isRootView && !state.isPatching) {
+                        if (state.activeTab == MainTab.PatchedBuilds) {
+                            IconButton(onClick = { viewModel.selectTab(MainTab.Settings) }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        } else if (!isRootView && !state.isPatching) {
                             IconButton(
                                 onClick = {
                                     val prev = when (state.currentScreen) {
@@ -228,6 +257,28 @@ fun CleanApkApp(
                                 }
                             }
                         }
+                    )
+                }
+
+                state.activeTab == MainTab.Settings -> {
+                    SettingsScreen(
+                        currentVersion = state.currentAppVersion,
+                        isCheckingUpdate = state.isCheckingUpdate,
+                        latestRelease = state.latestRelease,
+                        updateDownloadProgress = state.updateDownloadProgress,
+                        updateMessage = state.updateMessage,
+                        savedBuildsCount = state.savedBuilds.size,
+                        installedGmsCorePackage = state.installedGmsCorePackage,
+                        keystoreSha256Hex = state.keystoreSha256Hex,
+                        autoExportToDownloads = state.autoExportToDownloads,
+                        showSystemAppsByDefault = state.showSystemApps,
+                        onCheckForUpdate = viewModel::checkForAppUpdate,
+                        onDownloadAndInstallUpdate = viewModel::downloadAndInstallAppUpdate,
+                        onOpenPatchedBuilds = { viewModel.selectTab(MainTab.PatchedBuilds) },
+                        onOpenPermissionsSetup = viewModel::reopenPermissionGate,
+                        onClearCache = viewModel::clearTempCache,
+                        onToggleAutoExport = viewModel::toggleAutoExport,
+                        onToggleShowSystemByDefault = viewModel::toggleShowSystemByDefault
                     )
                 }
 
@@ -375,10 +426,10 @@ private fun FloatingPillBottomBar(
                 modifier = Modifier.weight(1f)
             )
             PillNavItem(
-                label = "Builds",
-                icon = Icons.Default.Inventory2,
-                selected = activeTab == MainTab.PatchedBuilds,
-                onClick = { onSelectTab(MainTab.PatchedBuilds) },
+                label = "Settings",
+                icon = Icons.Default.Settings,
+                selected = activeTab == MainTab.Settings || activeTab == MainTab.PatchedBuilds,
+                onClick = { onSelectTab(MainTab.Settings) },
                 modifier = Modifier.weight(1f)
             )
         }

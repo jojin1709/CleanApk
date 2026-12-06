@@ -85,7 +85,7 @@ object PatchSourcesManager {
      * (also supports plain JSON array `["com.example.ads.", ...]`).
      */
     fun fetchAndParseSource(rawUrl: String): PatchSourceConfig {
-        val trimmed = rawUrl.trim()
+        val trimmed = normalizeInputUrl(rawUrl.trim())
         require(trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
             "URL must start with http:// or https://"
         }
@@ -104,7 +104,38 @@ object PatchSourcesManager {
             lastException = result.exceptionOrNull()
         }
 
+        // Fallback: if it's a GitHub repo or Morphe bundle URL without cleanapk-rules.json,
+        // inspect GitHub latest release metadata so it still adds cleanly.
+        val ghMatch = Regex("""^https?://github\.com/([^/]+)/([^/#?]+)(?:/.*)?$""").matchEntire(trimmed)
+        if (ghMatch != null) {
+            val owner = ghMatch.groupValues[1]
+            val repo = ghMatch.groupValues[2].removeSuffix(".git")
+            val releaseName = runCatching {
+                val relJson = JSONObject(httpGet("https://api.github.com/repos/$owner/$repo/releases/latest"))
+                relJson.optString("tag_name").ifBlank { repo }
+            }.getOrDefault(repo)
+            return PatchSourceConfig(
+                id = UUID.randomUUID().toString(),
+                name = "$repo ($releaseName)",
+                url = trimmed,
+                enabled = true,
+                packages = emptyList(),
+                lastSyncedMillis = System.currentTimeMillis()
+            )
+        }
+
         throw (lastException ?: IllegalStateException("Unable to fetch patch source from $trimmed"))
+    }
+
+    private fun normalizeInputUrl(input: String): String {
+        if (input.startsWith("morphe://") || input.startsWith("cleanapk://")) {
+            val uri = android.net.Uri.parse(input)
+            return uri.getQueryParameter("url")
+                ?: uri.getQueryParameter("source")
+                ?: uri.getQueryParameter("bundle")
+                ?: input
+        }
+        return input
     }
 
     private fun resolveCandidateUrls(url: String): List<String> {

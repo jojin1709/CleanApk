@@ -10,6 +10,8 @@ import com.cleanapk.patcher.DetectedPackage
 import com.cleanapk.patcher.PatchRules
 import com.cleanapk.patcher.pipeline.ApkExtractor
 import com.cleanapk.patcher.pipeline.ApkSignerManager
+import com.cleanapk.patcher.pipeline.AppReleaseInfo
+import com.cleanapk.patcher.pipeline.AppUpdater
 import com.cleanapk.patcher.pipeline.InstallStatus
 import com.cleanapk.patcher.pipeline.InstalledAppInfo
 import com.cleanapk.patcher.pipeline.PatchSourceConfig
@@ -33,7 +35,8 @@ enum class MainTab {
     Sources,
     PatchApps,
     PatchedBuilds,
-    NetworkShield
+    NetworkShield,
+    Settings
 }
 
 enum class CleanApkScreen {
@@ -82,7 +85,14 @@ data class CleanApkUiState(
     val installError: String? = null,
     val exportMessage: String? = null,
     val savedBuilds: List<PatchedBuildItem> = emptyList(),
-    val excludedVpnPackages: Set<String> = emptySet()
+    val excludedVpnPackages: Set<String> = emptySet(),
+    val currentAppVersion: String = "1.0.0",
+    val isCheckingUpdate: Boolean = false,
+    val latestRelease: AppReleaseInfo? = null,
+    val updateDownloadProgress: Float? = null,
+    val updateMessage: String? = null,
+    val keystoreSha256Hex: String = "",
+    val autoExportToDownloads: Boolean = false
 )
 
 class CleanApkViewModel(application: Application) : AndroidViewModel(application) {
@@ -95,19 +105,129 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
         val excluded = com.cleanapk.patcher.vpn.AdBlockVpnService.getExcludedPackages(application)
         val sources = PatchSourcesManager.loadSources(application)
         val gmsCorePkg = detectInstalledGmsCore(application)
+        val prefs = application.getSharedPreferences("cleanapk_settings", android.content.Context.MODE_PRIVATE)
+        val autoExport = prefs.getBoolean("auto_export", false)
+        val showSystemDefault = prefs.getBoolean("show_system_default", false)
+        val ver = AppUpdater.getCurrentVersionName(application)
+
         _uiState.update {
             it.copy(
                 permissionGatePassed = perms.allCriticalGranted,
                 excludedVpnPackages = excluded,
                 patchSources = sources,
                 installedGmsCorePackage = gmsCorePkg,
+                currentAppVersion = ver,
+                autoExportToDownloads = autoExport,
+                showSystemApps = showSystemDefault,
                 patchRules = it.patchRules.copy(
                     gmscorePackage = gmsCorePkg ?: "app.revanced.android.gms"
                 )
             )
         }
-        refreshInstalledApps(includeSystem = false)
+        viewModelScope.launch(Dispatchers.IO) {
+            val sha = runCatching {
+                ApkSignerManager.getCleanApkCertSha256(application)
+                    .joinToString(":") { b -> "%02X".format(b) }
+            }.getOrDefault("Unavailable")
+            _uiState.update { it.copy(keystoreSha256Hex = sha) }
+        }
+        refreshInstalledApps(includeSystem = showSystemDefault)
         refreshPatchedBuilds()
+    }
+
+    fun reopenPermissionGate() {
+        _uiState.update { it.copy(permissionGatePassed = false) }
+    }
+
+    fun toggleAutoExport(enabled: Boolean) {
+        getApplication<Application>()
+            .getSharedPreferences("cleanapk_settings", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("auto_export", enabled).apply()
+        _uiState.update { it.copy(autoExportToDownloads = enabled) }
+    }
+
+    fun toggleShowSystemByDefault(enabled: Boolean) {
+        getApplication<Application>()
+            .getSharedPreferences("cleanapk_settings", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("show_system_default", enabled).apply()
+        toggleShowSystemApps(enabled)
+    }
+
+    fun clearTempCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            _uiState.update { it.copy(updateMessage = "Temporary cache cleared.") }
+        }
+    }
+
+    fun checkForAppUpdate() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isCheckingUpdate = true, updateMessage = null) }
+            runCatching {
+                AppUpdater.checkForUpdate(getApplication())
+            }.onSuccess { info ->
+                val msg = if (info.isNewer) {
+                    "New version ${info.tagName} is available!"
+                } else {
+                    "You are on the latest version (v${_uiState.value.currentAppVersion})."
+                }
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        latestRelease = info,
+                        updateMessage = msg
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        updateMessage = "Update check failed: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallAppUpdate(release: AppReleaseInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(updateDownloadProgress = 0f, updateMessage = "Downloading ${release.tagName}...") }
+            runCatching {
+                val apkFile = AppUpdater.downloadApk(getApplication(), release) { progress ->
+                    _uiState.update { it.copy(updateDownloadProgress = progress) }
+                }
+                _uiState.update {
+                    it.copy(
+                        updateDownloadProgress = null,
+                        updateMessage = "Launching installer for ${release.tagName}..."
+                    )
+                }
+                SessionInstaller.installApkSet(
+                    context = getApplication(),
+                    apks = listOf(apkFile),
+                    targetPackageName = getApplication<Application>().packageName
+                ) { status ->
+                    when (status) {
+                        is InstallStatus.Success -> _uiState.update {
+                            it.copy(updateMessage = "Updated to ${release.tagName}!")
+                        }
+                        is InstallStatus.Failure -> _uiState.update {
+                            it.copy(updateMessage = "Update install failed: ${status.message}")
+                        }
+                        is InstallStatus.SignatureConflict -> _uiState.update {
+                            it.copy(updateMessage = status.message)
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        updateDownloadProgress = null,
+                        updateMessage = "Download failed: ${err.message}"
+                    )
+                }
+            }
+        }
     }
 
     private fun detectInstalledGmsCore(context: android.content.Context): String? {
@@ -451,6 +571,12 @@ class CleanApkViewModel(application: Application) : AndroidViewModel(application
                         latestBuild = savedBuild,
                         signedApks = signedList
                     )
+                }
+                if (_uiState.value.autoExportToDownloads) {
+                    runCatching {
+                        val exportedPath = PatchedBuildsManager.exportToDownloads(context, savedBuild)
+                        appendLog("[DONE] Auto-exported to $exportedPath")
+                    }
                 }
                 refreshPatchedBuilds()
             } catch (t: Throwable) {
